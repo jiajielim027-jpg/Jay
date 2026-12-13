@@ -1,0 +1,814 @@
+"""
+东京物件库 · Tokyo Props
+========================
+给 tokyo_alley.py 和以后的场景共用的「东京街头物件」和「植物」。
+
+植物的做法（参考网上的动漫树教程：Ghibli tree / anime foliage pipeline）：
+  - 叶子是很多小多边形（叶片卡），一团一团地堆成「叶团」
+  - 关键技巧：把叶子的法线换成「叶团球体」的法线（normal transfer）。
+    这样光照不会被每片叶子的角度打碎成噪点，而是像手绘一样：
+    一团叶子有清楚的亮面、暗面、明暗交界线 —— 新海诚背景里的树就是这种画法
+  - 大树再多一层：先分成几个「大体块」，每个体块由很多叶团组成，
+    法线在叶团和体块之间混合，于是有大的明暗关系，边缘又有小的起伏
+  - 顶点颜色：叶团下半部分暗、上半部分亮，加上随机色差
+  - 叶子不加描边（Freestyle 会把每片叶子都描出来，变成黑色噪点）
+
+用法（在别的脚本里）：
+    import tokyo_props as tp
+    fol = tp.Foliage("Plants", random.Random(1))
+    tp.potted_plant(mb, fol, (x, y, 0), rng)
+    fol.build(collection)
+"""
+
+import bpy
+import math
+import random
+from mathutils import Vector, Matrix
+
+Z = Vector((0, 0, 1))
+
+
+# ---------------------------------------------------------------------------
+# MeshBuilder：把很多小零件合成一个物体（快很多）
+# ---------------------------------------------------------------------------
+class MB:
+    def __init__(self, name):
+        self.name, self.v, self.f, self.fm, self.mats = name, [], [], [], []
+
+    def _mi(self, mat):
+        if mat not in self.mats:
+            self.mats.append(mat)
+        return self.mats.index(mat)
+
+    def mark(self):
+        """记住当前顶点数，之后可以用 transform() 只变换后面加的零件。"""
+        return len(self.v)
+
+    def transform(self, start, matrix):
+        """把 start 之后加的顶点整体变换（旋转、倾斜……让物件不那么整齐）。"""
+        for i in range(start, len(self.v)):
+            self.v[i] = tuple(matrix @ Vector(self.v[i]))
+
+    def box(self, c, s, mat):
+        cx, cy, cz = c
+        sx, sy, sz = s[0] / 2, s[1] / 2, s[2] / 2
+        o = len(self.v)
+        self.v += [(cx + x * sx, cy + y * sy, cz + z * sz)
+                   for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+        mi = self._mi(mat)
+        for q in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1),
+                  (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)):
+            self.f.append(tuple(o + i for i in q))
+            self.fm.append(mi)
+
+    def obox(self, c, s, mat, rot):
+        """旋转过的盒子。rot 是 3x3 矩阵（或 Euler / Quaternion）。"""
+        o = self.mark()
+        self.box((0, 0, 0), s, mat)
+        m = Matrix.Translation(Vector(c)) @ _mat4(rot)
+        self.transform(o, m)
+
+    def cyl(self, base, r, h, mat, seg=10, axis="Z", r2=None):
+        r2 = r if r2 is None else r2
+        bx, by, bz = base
+        o = len(self.v)
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            c, s = math.cos(a), math.sin(a)
+            for rr, hh in ((r, 0), (r2, h)):
+                if axis == "Z":
+                    self.v.append((bx + c * rr, by + s * rr, bz + hh))
+                elif axis == "X":
+                    self.v.append((bx + hh, by + c * rr, bz + s * rr))
+                else:
+                    self.v.append((bx + c * rr, by + hh, bz + s * rr))
+        mi = self._mi(mat)
+        for i in range(seg):
+            j = (i + 1) % seg
+            self.f.append((o + 2 * i, o + 2 * j, o + 2 * j + 1, o + 2 * i + 1))
+            self.fm.append(mi)
+        self.f.append(tuple(o + 2 * i for i in reversed(range(seg)))); self.fm.append(mi)
+        self.f.append(tuple(o + 2 * i + 1 for i in range(seg))); self.fm.append(mi)
+
+    def tube(self, p0, p1, r0, r1, mat, seg=8):
+        """任意方向的圆柱（树枝、斜撑……）。"""
+        p0, p1 = Vector(p0), Vector(p1)
+        d = p1 - p0
+        if d.length < 1e-6:
+            return
+        o = self.mark()
+        self.cyl((0, 0, 0), r0, d.length, mat, seg=seg, r2=r1)
+        q = d.normalized().to_track_quat("Z", "Y")
+        self.transform(o, Matrix.Translation(p0) @ q.to_matrix().to_4x4())
+
+    def sphere(self, c, r, mat, seg=8, rings=5, scale=(1, 1, 1)):
+        cx, cy, cz = c
+        o = len(self.v)
+        self.v.append((cx, cy, cz - r * scale[2]))
+        for j in range(1, rings):
+            t = math.pi * j / rings - math.pi / 2
+            for i in range(seg):
+                a = 2 * math.pi * i / seg
+                self.v.append((cx + math.cos(a) * math.cos(t) * r * scale[0],
+                               cy + math.sin(a) * math.cos(t) * r * scale[1],
+                               cz + math.sin(t) * r * scale[2]))
+        self.v.append((cx, cy, cz + r * scale[2]))
+        mi = self._mi(mat)
+        top = len(self.v) - 1
+        for i in range(seg):
+            j = (i + 1) % seg
+            self.f.append((o, o + 1 + j, o + 1 + i)); self.fm.append(mi)
+        for k in range(rings - 2):
+            a0 = o + 1 + k * seg
+            a1 = a0 + seg
+            for i in range(seg):
+                j = (i + 1) % seg
+                self.f.append((a0 + i, a0 + j, a1 + j, a1 + i)); self.fm.append(mi)
+        last = o + 1 + (rings - 2) * seg
+        for i in range(seg):
+            j = (i + 1) % seg
+            self.f.append((last + i, last + j, top)); self.fm.append(mi)
+
+    def panel(self, origin, u, v, mat, thick=0.01):
+        """有厚度的平板：origin 是左下角，u 是横边，v 是竖边（海报、招牌、告示……）。"""
+        origin, u, v = Vector(origin), Vector(u), Vector(v)
+        n = u.cross(v).normalized() * thick
+        o = len(self.v)
+        for p in (origin, origin + u, origin + u + v, origin + v):
+            self.v.append(tuple(p))
+        for p in (origin, origin + u, origin + u + v, origin + v):
+            self.v.append(tuple(p - n))
+        mi = self._mi(mat)
+        for q in ((0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
+            self.f.append(tuple(o + i for i in q)); self.fm.append(mi)
+
+    def build(self, coll, bevel=0.0, smooth=False):
+        if not self.v:
+            return None
+        me = bpy.data.meshes.new(self.name)
+        me.from_pydata(self.v, [], self.f)
+        me.polygons.foreach_set("material_index", self.fm)
+        if smooth:
+            me.polygons.foreach_set("use_smooth", [True] * len(self.f))
+        for m in self.mats:
+            me.materials.append(m)
+        me.update()
+        ob = bpy.data.objects.new(self.name, me)
+        coll.objects.link(ob)
+        if bevel > 0:
+            mod = ob.modifiers.new("Bevel", "BEVEL")
+            mod.width = bevel
+            mod.segments = 1
+            mod.limit_method = "ANGLE"
+        return ob
+
+
+def _mat4(rot):
+    if hasattr(rot, "to_matrix"):
+        rot = rot.to_matrix()
+    m = Matrix(rot)
+    return m.to_4x4() if len(m) == 3 else m
+
+
+def rot_z(deg):
+    return Matrix.Rotation(math.radians(deg), 3, "Z")
+
+
+def basis(n, hint=None):
+    """以 n 为法线的正交基 (u, w, n)。"""
+    n = Vector(n).normalized()
+    hint = Vector(hint) if hint is not None else (Vector((0, 0, 1)) if abs(n.z) < 0.9 else Vector((1, 0, 0)))
+    u = hint.cross(n)
+    if u.length < 1e-6:
+        u = Vector((1, 0, 0)).cross(n)
+    u.normalize()
+    return u, n.cross(u), n
+
+
+# ---------------------------------------------------------------------------
+# 材质（名字都以 P_ 开头，同名就重复使用）
+# ---------------------------------------------------------------------------
+def mat(name, color, rough=0.6, metal=0.0, emit=0.0):
+    name = "P_" + name
+    m = bpy.data.materials.get(name)
+    if m:
+        return m
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Base Color"].default_value = (*color, 1)
+    b.inputs["Roughness"].default_value = rough
+    b.inputs["Metallic"].default_value = metal
+    if emit > 0:
+        for k in ("Emission Color", "Emission"):
+            if k in b.inputs:
+                b.inputs[k].default_value = (*color, 1)
+                break
+        b.inputs["Emission Strength"].default_value = emit
+    m.diffuse_color = (*color, 1)
+    return m
+
+
+def foliage_material(name="Foliage", translucency=0.35, sheen=0.25):
+    """
+    叶子材质：颜色来自顶点颜色 Col。
+    漫反射 + 透光（逆光时叶子会发亮，新海诚的树经常这样）+ 一点边缘亮光。
+    """
+    name = "P_" + name
+    m = bpy.data.materials.get(name)
+    if m:
+        return m
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    n, l = nt.nodes, nt.links
+    for x in list(n):
+        n.remove(x)
+    out = n.new("ShaderNodeOutputMaterial")
+    ca = n.new("ShaderNodeVertexColor"); ca.layer_name = "Col"
+    dif = n.new("ShaderNodeBsdfDiffuse")
+    l.new(ca.outputs["Color"], dif.inputs["Color"])
+    hs = n.new("ShaderNodeHueSaturation")          # 透光的颜色：更亮、偏黄
+    hs.inputs["Hue"].default_value = 0.46
+    hs.inputs["Saturation"].default_value = 1.15
+    hs.inputs["Value"].default_value = 1.7
+    l.new(ca.outputs["Color"], hs.inputs["Color"])
+    tr = n.new("ShaderNodeBsdfTranslucent")
+    l.new(hs.outputs[0], tr.inputs["Color"])
+    mix = n.new("ShaderNodeMixShader"); mix.inputs[0].default_value = translucency
+    l.new(dif.outputs[0], mix.inputs[1]); l.new(tr.outputs[0], mix.inputs[2])
+    # 边缘亮光：叶团边缘稍微亮一点（手绘树常见的「空气光」）
+    lw = n.new("ShaderNodeLayerWeight"); lw.inputs["Blend"].default_value = 0.35
+    em = n.new("ShaderNodeEmission")
+    l.new(hs.outputs[0], em.inputs["Color"])
+    mul = n.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
+    mul.inputs[1].default_value = sheen
+    l.new(lw.outputs["Facing"], mul.inputs[0])
+    l.new(mul.outputs[0], em.inputs["Strength"])
+    add = n.new("ShaderNodeAddShader")
+    l.new(mix.outputs[0], add.inputs[0]); l.new(em.outputs[0], add.inputs[1])
+    l.new(add.outputs[0], out.inputs["Surface"])
+    m.diffuse_color = (0.2, 0.4, 0.15, 1)
+    return m
+
+
+# ---------------------------------------------------------------------------
+# Foliage：叶片 + 叶团法线
+# ---------------------------------------------------------------------------
+# 逆时针排列（这样面的朝向 = 叶片朝向，背面不会变黑）
+LEAF_SHAPE = [(0.0, 0.0), (0.28, -0.24), (0.68, -0.2), (1.0, 0.0), (0.68, 0.2), (0.28, 0.24)]
+BLADE_SHAPE = [(0.0, -0.5), (0.5, -0.38), (1.0, 0.0), (0.5, 0.38), (0.0, 0.5)]
+
+GREENS = {
+    "deep": (0.06, 0.17, 0.05),
+    "leaf": (0.12, 0.30, 0.07),
+    "fresh": (0.26, 0.48, 0.10),
+    "yellow": (0.42, 0.55, 0.12),
+    "blue": (0.07, 0.22, 0.14),
+    "ivy": (0.08, 0.24, 0.06),
+    "sakura": (0.95, 0.62, 0.70),
+    "sakura_w": (0.98, 0.84, 0.86),
+    "autumn": (0.80, 0.35, 0.06),
+    "ginkgo": (0.95, 0.75, 0.10),
+}
+FLOWERS = [(0.95, 0.25, 0.35), (0.98, 0.85, 0.2), (0.98, 0.97, 0.95),
+           (0.85, 0.4, 0.75), (0.95, 0.5, 0.15), (0.4, 0.45, 0.95)]
+
+
+def _jitter(col, rng, amount=0.12):
+    k = 1.0 + rng.uniform(-amount, amount)
+    h = rng.uniform(-amount, amount) * 0.5
+    return (max(0, col[0] * k * (1 + h)), max(0, col[1] * k), max(0, col[2] * k * (1 - h)))
+
+
+class Foliage:
+    def __init__(self, name, rng=None):
+        self.name = name
+        self.rng = rng or random.Random(0)
+        self.v, self.f, self.n, self.c = [], [], [], []
+        self.cam, self.near = None, 8.0
+
+    def set_lod(self, cam_pos, near=8.0):
+        """离相机越远叶子越大、越少（看不出来，但快很多）。"""
+        self.cam, self.near = Vector(cam_pos), near
+
+    def _lod(self, p):
+        if self.cam is None:
+            return 1.0
+        return max(1.0, (Vector(p) - self.cam).length / self.near) ** 0.6
+
+    # 一片叶子：p 是叶片中心，n 是叶片朝向，nrm_fn 给每个顶点算法线
+    def _poly(self, pts, p, u, w, size, color, nrm_fn, length=1.0):
+        o = len(self.v)
+        for (x, y) in pts:
+            q = p + u * ((x - 0.5) * size * length) + w * (y * size)
+            self.v.append(tuple(q))
+            self.n.append(tuple(nrm_fn(q)))
+            self.c.append(color)
+        self.f.append(tuple(range(o, o + len(pts))))
+
+    def clump(self, center, radius, color, leaf=None, density=1.0, aniso=(1, 1, 0.8),
+              ncenter=None, nmix=0.0, up=0.25, shell=0.3, flat_bottom=0.55, flowers=0.0,
+              flower_cols=None, shade=0.35, out_bias=1.0, normal_dir=None, nd_mix=0.0):
+        """
+        一团叶子。
+        ncenter/nmix：大体块的中心（法线往大体块的方向混合）
+        normal_dir/nd_mix：法线往某个固定方向混合（墙上的爬墙虎用墙的法线）
+        shade：下半部分变暗的程度
+        """
+        rng = self.rng
+        c = Vector(center)
+        leaf = (leaf or max(0.05, radius * 0.28)) * self._lod(c)
+        leaf = min(leaf, radius * 0.7)
+        ax = Vector(aniso)
+        area = 4 * math.pi * radius * radius * (ax.x + ax.y + ax.z) / 3
+        count = max(6, int(density * 1.6 * area / (0.32 * leaf * leaf)))
+        nc = Vector(ncenter) if ncenter is not None else c
+        ndir = Vector(normal_dir).normalized() if normal_dir is not None else None
+        bottom, top = c.z - radius * ax.z, c.z + radius * ax.z
+
+        def nrm(q):
+            a = (q - c)
+            a = Vector((a.x / ax.x, a.y / ax.y, a.z / ax.z))
+            if a.length < 1e-6:
+                a = Vector((0, 0, 1))
+            a.normalize()
+            if nmix > 0:
+                b = (q - nc)
+                if b.length > 1e-6:
+                    a = a.lerp(b.normalized(), nmix)
+            if ndir is not None:
+                a = a.lerp(ndir, nd_mix)
+            a = a + Z * up
+            return a.normalized()
+
+        for _ in range(count):
+            d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)))
+            if d.length < 1e-6:
+                continue
+            d.normalize()
+            if d.z < 0:
+                d.z *= flat_bottom
+            r = radius * (1.0 - shell * rng.random() ** 1.5)
+            p = c + Vector((d.x * ax.x, d.y * ax.y, d.z * ax.z)) * r
+            n = (d * out_bias + Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * 0.7)
+            if n.length < 1e-6:
+                n = d.copy()
+            n.normalize()
+            if n.dot(d) < 0.15:
+                n = (n + d).normalized()
+            u, w, n = basis(n, Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))))
+            t = (p.z - bottom) / max(1e-6, top - bottom)
+            k = (1.0 - shade) + shade * min(1.0, max(0.0, t))
+            col = _jitter(color, rng)
+            col = (col[0] * k, col[1] * k, col[2] * k, 1.0)
+            s = leaf * rng.uniform(0.75, 1.25)
+            self._poly(LEAF_SHAPE, p, u, w, s, col, nrm)
+        if flowers > 0:
+            fc = flower_cols or FLOWERS
+            fcol = rng.choice(fc)
+            for _ in range(int(count * flowers)):
+                d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), abs(rng.gauss(0, 1)) + 0.3)).normalized()
+                p = c + Vector((d.x * ax.x, d.y * ax.y, d.z * ax.z)) * radius * 1.02
+                u, w, n = basis(d)
+                col = (*_jitter(fcol, rng, 0.06), 1.0)
+                s = leaf * rng.uniform(0.5, 0.8)
+                self._poly(LEAF_SHAPE, p, u, w, s, col, lambda q: (q - c).normalized())
+        return count
+
+    def blades(self, base, count, height, color, width=0.035, spread=0.35, lean=0.5, shade=0.45):
+        """细长叶子（草、杂草、虎尾兰、葱……）从 base 点往上长。"""
+        rng = self.rng
+        b = Vector(base)
+        f = self._lod(b)
+        count, width = max(2, int(count / f)), width * f
+        for _ in range(count):
+            a = rng.uniform(0, 2 * math.pi)
+            off = Vector((math.cos(a), math.sin(a), 0)) * rng.uniform(0, spread * 0.3)
+            h = height * rng.uniform(0.55, 1.1)
+            dirv = (Vector((math.cos(a) * lean * rng.uniform(0.2, 1), math.sin(a) * lean * rng.uniform(0.2, 1), 1))).normalized()
+            p0 = b + off
+            u = dirv
+            w = Vector((math.sin(a), -math.cos(a), 0))     # u×w 朝外
+            col = _jitter(color, rng, 0.15)
+            o = len(self.v)
+            pts = []
+            for (x, y) in BLADE_SHAPE:
+                q = p0 + u * (x * h) + w * (y * width)
+                pts.append(q)
+            for q in pts:
+                t = (q.z - b.z) / max(1e-6, h)
+                k = (1 - shade) + shade * min(1, max(0, t))
+                self.v.append(tuple(q))
+                nn = (Vector((math.cos(a), math.sin(a), 0)) * 0.6 + Z).normalized()
+                self.n.append(tuple(nn))
+                self.c.append((col[0] * k, col[1] * k, col[2] * k, 1.0))
+            self.f.append(tuple(range(o, o + len(pts))))
+
+    def build(self, coll, material=None, shadow=True):
+        if not self.v:
+            return None
+        me = bpy.data.meshes.new(self.name)
+        me.from_pydata(self.v, [], self.f)
+        me.polygons.foreach_set("use_smooth", [True] * len(self.f))
+        me.update()
+        try:
+            me.normals_split_custom_set_from_vertices(self.n)
+        except Exception as ex:
+            print("[tokyo_props] custom normals failed:", ex)
+        ca = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+        flat = []
+        for c in self.c:
+            flat.extend(c)
+        ca.data.foreach_set("color", flat)
+        me.materials.append(material or foliage_material())
+        ob = bpy.data.objects.new(self.name, me)
+        coll.objects.link(ob)
+        if not shadow:
+            try:
+                ob.visible_shadow = False
+            except AttributeError:
+                pass
+        return ob
+
+
+# ---------------------------------------------------------------------------
+# 植物
+# ---------------------------------------------------------------------------
+def _pot_mats():
+    return {
+        "terracotta": mat("Pot_Terracotta", (0.55, 0.25, 0.13), 0.8),
+        "black": mat("Pot_Black", (0.05, 0.05, 0.05), 0.5),
+        "blue": mat("Pot_Blue", (0.15, 0.3, 0.55), 0.4),
+        "white": mat("Pot_White", (0.85, 0.85, 0.82), 0.5),
+        "green": mat("Pot_Green", (0.2, 0.35, 0.22), 0.5),
+        "styro": mat("Styrofoam", (0.93, 0.93, 0.9), 0.9),
+        "soil": mat("Soil", (0.12, 0.08, 0.05), 1.0),
+    }
+
+
+def potted_plant(mb, fol, pos, rng, kind=None, scale=1.0):
+    """
+    一盆植物。kind: bush / flower / tall / blades / bonsai / box（发泡箱种菜）/ None=随机
+    返回大概高度。
+    """
+    P = _pot_mats()
+    x, y, z = pos
+    kind = kind or rng.choice(("bush", "bush", "flower", "flower", "tall", "blades", "box", "bonsai"))
+    s = scale * rng.uniform(0.8, 1.2)
+    if kind == "box":                                   # 发泡箱（东京下町很常见）
+        w, d, h = 0.55 * s, 0.38 * s, 0.25 * s
+        mb.obox((x, y, z + h / 2), (d, w, h), P["styro"], rot_z(rng.uniform(-8, 8)))
+        mb.box((x, y, z + h - 0.02), (d - 0.04, w - 0.04, 0.02), P["soil"])
+        for k in range(3):
+            fol.blades((x, y - w / 3 + k * w / 3, z + h), rng.randint(5, 9), 0.35 * s,
+                       GREENS[rng.choice(("fresh", "leaf"))], width=0.03, lean=0.35)
+        return h + 0.35 * s
+    pot = rng.choice(("terracotta", "terracotta", "black", "blue", "white", "green"))
+    r = (0.12 if kind != "tall" else 0.17) * s
+    ph = r * rng.uniform(1.2, 1.7)
+    mb.cyl((x, y, z), r * 0.75, ph, P[pot], seg=10, r2=r)
+    mb.cyl((x, y, z + ph - 0.01), r * 1.05, 0.04, P[pot], seg=10)
+    mb.cyl((x, y, z + ph - 0.03), r * 0.95, 0.025, P["soil"], seg=10)
+    top = z + ph
+    g = GREENS[rng.choice(("leaf", "fresh", "deep", "blue"))]
+    if kind in ("bush", "flower"):
+        n = rng.randint(2, 4)
+        rr = r * rng.uniform(1.4, 2.0)
+        for i in range(n):
+            a = rng.uniform(0, 2 * math.pi)
+            off = Vector((math.cos(a), math.sin(a), 0)) * rr * 0.45
+            c = Vector((x, y, top + rr * 0.7)) + off + Vector((0, 0, rng.uniform(0, rr * 0.5)))
+            fol.clump(c, rr * rng.uniform(0.6, 0.85), g, leaf=0.045 * s, ncenter=(x, y, top + rr * 0.8),
+                      nmix=0.5, flowers=0.35 if kind == "flower" else 0.0)
+        return ph + rr * 1.8
+    if kind == "tall":                                  # 观叶植物：几根细干散开，叶团连成不规则的一片
+        h = rng.uniform(0.9, 1.5) * s
+        stem = mat("Stem", (0.3, 0.22, 0.12), 0.9)
+        crown_c = Vector((x, y, top + h * 0.78))
+        for i in range(rng.randint(3, 5)):
+            a = rng.uniform(0, 2 * math.pi)
+            lean = rng.uniform(0.08, 0.3) * h
+            tip = Vector((x + math.cos(a) * lean, y + math.sin(a) * lean, top + h * rng.uniform(0.7, 1.0)))
+            mb.tube((x, y, top), tip, 0.014 * s, 0.007 * s, stem, seg=5)
+            for k in range(rng.randint(2, 3)):
+                c = tip + Vector((rng.uniform(-0.12, 0.12), rng.uniform(-0.12, 0.12), rng.uniform(-0.15, 0.08))) * s
+                fol.clump(c, rng.uniform(0.11, 0.19) * s, g, leaf=0.055 * s, ncenter=crown_c, nmix=0.65,
+                          aniso=(1.1, 1.1, 0.7), density=0.8)
+        return ph + h + 0.2
+    if kind == "blades":                                # 虎尾兰 / 葱兰
+        fol.blades((x, y, top), rng.randint(9, 16), rng.uniform(0.4, 0.75) * s, g, width=0.04 * s, lean=0.25)
+        return ph + 0.6 * s
+    # bonsai / 松：歪的干 + 扁平叶团
+    stem = mat("Bark_Dark", (0.2, 0.14, 0.1), 0.9)
+    p = Vector((x, y, top))
+    for k in range(3):
+        q = p + Vector((rng.uniform(-0.12, 0.12), rng.uniform(-0.12, 0.12), 0.14 * s))
+        mb.tube(p, q, 0.025 * s, 0.018 * s, stem, seg=6)
+        fol.clump(q + Vector((rng.uniform(-0.06, 0.06), 0, 0.04)), 0.13 * s, GREENS["deep"], leaf=0.04 * s,
+                  aniso=(1.3, 1.3, 0.45))
+        p = q
+    return ph + 0.5 * s
+
+
+def pot_cluster(mb, fol, origin, along, out, rng, length=1.6, rows=2):
+    """
+    路地园艺：家门口沿着墙摆一排盆栽（东京住宅区最有生活感的细节之一）。
+    origin：墙脚起点，along：沿墙方向（单位向量），out：离开墙的方向（单位向量）
+    """
+    origin, along, out = Vector(origin), Vector(along).normalized(), Vector(out).normalized()
+    shelf = rng.random() < 0.4
+    if shelf:                                           # 简单花架（两层）
+        wood = mat("Shelf_Wood", (0.45, 0.32, 0.2), 0.8)
+        for hz in (0.35, 0.7):
+            c = origin + along * (length / 2) + out * 0.18 + Z * hz
+            m = Matrix((along, out, Z)).transposed()
+            mb.obox(tuple(c), (length, 0.32, 0.03), wood, m)
+        for t in (0.03, length - 0.03):
+            for o in (0.04, 0.32):
+                c = origin + along * t + out * o + Z * 0.36
+                mb.box(tuple(c), (0.03, 0.03, 0.72), wood)
+        t = 0.15
+        while t < length - 0.1:
+            for hz in (0.365, 0.715):
+                if rng.random() < 0.75:
+                    p = origin + along * t + out * 0.18 + Z * hz
+                    potted_plant(mb, fol, tuple(p), rng, kind=rng.choice(("bush", "flower", "blades")), scale=0.6)
+            t += rng.uniform(0.25, 0.4)
+    t = 0.1
+    while t < length:
+        for r in range(rows if not shelf else 1):
+            if rng.random() < 0.8:
+                p = origin + along * t + out * (0.2 + r * 0.32 + (0.4 if shelf else 0)) + along * rng.uniform(-0.05, 0.05)
+                potted_plant(mb, fol, tuple(p), rng, scale=rng.uniform(0.7, 1.15))
+        t += rng.uniform(0.28, 0.45)
+
+
+def ivy_wall(fol, origin, along, normal, width, height, rng, coverage=1.0, color=None, leaf=0.075):
+    """
+    爬墙虎：一大片贴在墙上的叶子。轮廓高低起伏（像真的爬墙虎一样从墙脚长上去），
+    叶团扁平、法线偏向墙外，顶部边缘有几条往上探的藤。
+    origin：墙面左下角（在墙面上），along：墙面横方向，normal：墙面朝外方向
+    """
+    origin, along, normal = Vector(origin), Vector(along).normalized(), Vector(normal).normalized()
+    color = color or GREENS["ivy"]
+    k = max(3, int(width / 0.7))
+    ctrl = [rng.uniform(0.2, 1.0) * height * coverage for _ in range(k + 1)]
+
+    def hgt(t):
+        x = t / width * k
+        i = min(k - 1, int(x))
+        f = x - i
+        f = 0.5 - 0.5 * math.cos(math.pi * f)
+        return ctrl[i] * (1 - f) + ctrl[i + 1] * f
+
+    aniso = _aniso_for(normal, 0.35)
+    step = 0.24
+    t = step * 0.5
+    while t < width:
+        H = hgt(t)
+        z = 0.1
+        while z < H:
+            r = rng.uniform(0.17, 0.27) * (1.0 - 0.3 * z / max(H, 0.1))
+            c = origin + along * (t + rng.uniform(-0.08, 0.08)) + Z * (z + rng.uniform(-0.06, 0.06)) + normal * (r * 0.28)
+            col = color if rng.random() < 0.8 else GREENS["leaf"]
+            fol.clump(c, r, col, leaf=leaf, aniso=aniso, normal_dir=normal, nd_mix=0.5,
+                      up=0.15, shade=0.25, density=0.45, shell=0.2)
+            z += step * rng.uniform(0.85, 1.15)
+        if rng.random() < 0.35:                        # 往上探的藤
+            p = origin + along * t + Z * H
+            for j in range(rng.randint(2, 5)):
+                p = p + Z * 0.16 + along * rng.uniform(-0.08, 0.08)
+                fol.clump(p + normal * 0.03, 0.09, color, leaf=leaf * 0.8, aniso=aniso, normal_dir=normal,
+                          nd_mix=0.5, density=0.6)
+        t += step
+
+
+def _aniso_for(normal, flat):
+    n = Vector(normal)
+    return (1 - (1 - flat) * abs(n.x), 1 - (1 - flat) * abs(n.y), 1 - (1 - flat) * abs(n.z))
+
+
+def hanging_plant(fol, top, normal, length, rng, color=None):
+    """从阳台栏杆垂下来的植物（垂吊）。"""
+    top, normal = Vector(top), Vector(normal).normalized()
+    color = color or GREENS[rng.choice(("leaf", "fresh", "ivy"))]
+    for k in range(int(length / 0.18) + 1):
+        c = top - Z * (k * 0.18) + normal * (0.05 + 0.03 * math.sin(k)) + Vector((rng.uniform(-0.05, 0.05),) * 2 + (0,))
+        r = 0.2 * (1.0 - 0.5 * k * 0.18 / max(length, 0.1))
+        fol.clump(c, r, color, leaf=0.05, aniso=(1, 1, 1.2), normal_dir=normal, nd_mix=0.3, density=0.8)
+
+
+def weeds(fol, p0, p1, rng, density=1.0, height=0.25):
+    """墙脚、电线杆脚的杂草。"""
+    p0, p1 = Vector(p0), Vector(p1)
+    L = (p1 - p0).length
+    n = int(L * 1.2 * density)
+    for _ in range(n):
+        p = p0.lerp(p1, rng.random())
+        g = GREENS[rng.choice(("fresh", "yellow", "leaf"))]
+        if rng.random() < 0.5:
+            fol.blades(tuple(p), rng.randint(4, 10), height * rng.uniform(0.5, 1.2), g, width=0.02, lean=0.7)
+        else:
+            fol.clump(p + Z * 0.06, rng.uniform(0.06, 0.12), g, leaf=0.035, aniso=(1.3, 1.3, 0.6), density=0.7)
+
+
+def hedge(fol, p0, p1, height, depth, rng, color=None):
+    """生垣（矮树篱）。"""
+    p0, p1 = Vector(p0), Vector(p1)
+    color = color or GREENS["deep"]
+    L = (p1 - p0).length
+    d = (p1 - p0).normalized()
+    t = 0
+    while t < L:
+        c = p0 + d * t + Z * (height * 0.55)
+        fol.clump(c, rng.uniform(0.85, 1.0) * height * 0.5, color, leaf=0.06,
+                  aniso=(depth / height + 0.2, depth / height + 0.2, 1.0), ncenter=c - Z * height, nmix=0.3)
+        t += height * 0.35
+
+
+def tree(mb, fol, base, rng, height=6.0, crown=2.6, kind="zelkova", detail=1.0):
+    """
+    行道树 / 院子里的树。kind: zelkova（榉树，东京行道树）/ sakura / round（常绿圆树）/ pine（松）/ ginkgo
+    先长树干和几根大枝，枝头是「大体块」，体块由很多叶团组成。
+    """
+    base = Vector(base)
+    bark = mat("Bark", (0.24, 0.19, 0.15), 0.9)
+    colors = {
+        "zelkova": ("leaf", "fresh"), "round": ("deep", "blue"), "pine": ("deep", "blue"),
+        "sakura": ("sakura", "sakura_w"), "ginkgo": ("ginkgo", "yellow"),
+    }[kind]
+    trunk_h = height * (0.45 if kind != "pine" else 0.55)
+    lean = Vector((rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), 1)).normalized()
+    top = base + lean * trunk_h
+    r0 = 0.12 + height * 0.025
+    mb.tube(base, top, r0, r0 * 0.7, bark, seg=10)
+    mb.cyl(tuple(base - Z * 0.05), r0 * 1.5, 0.25, bark, seg=10, r2=r0)      # 根部
+    n_mass = {"zelkova": 5, "sakura": 6, "round": 3, "pine": 4, "ginkgo": 3}[kind]
+    masses = []
+    for i in range(n_mass):
+        a = 2 * math.pi * i / n_mass + rng.uniform(-0.4, 0.4)
+        if kind == "pine":
+            hz = trunk_h * 0.6 + (height - trunk_h * 0.6) * i / n_mass
+            out = crown * rng.uniform(0.5, 1.0)
+            mc = base + Vector((math.cos(a) * out, math.sin(a) * out, hz))
+            mr = crown * 0.45
+            aniso = (1.4, 1.4, 0.4)
+        else:
+            spread = crown * (0.55 if kind != "ginkgo" else 0.3)
+            up = rng.uniform(0.4, 1.0) * (height - trunk_h) * (0.9 if kind != "ginkgo" else 1.2)
+            mc = top + Vector((math.cos(a) * spread, math.sin(a) * spread, up * 0.6))
+            mr = crown * rng.uniform(0.5, 0.7)
+            aniso = (1.0, 1.0, 0.75 if kind != "ginkgo" else 1.3)
+        branch_end = mc - Z * mr * 0.3
+        mb.tube(top if kind != "pine" else base + lean * (mc.z - base.z) * 0.9, branch_end, r0 * 0.55, r0 * 0.2, bark, seg=7)
+        masses.append((mc, mr, aniso))
+    if kind != "pine":
+        masses.append((top + Z * (height - trunk_h) * 0.75, crown * 0.75, (1, 1, 0.8)))
+    for mc, mr, aniso in masses:
+        n_cl = int((8 + mr * 4) * detail)
+        for _ in range(n_cl):
+            d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1) * 0.8)).normalized()
+            if d.z < 0:
+                d.z *= 0.5
+            c = mc + Vector((d.x * aniso[0], d.y * aniso[1], d.z * aniso[2])) * mr * rng.uniform(0.55, 0.85)
+            col = GREENS[rng.choice(colors)]
+            fol.clump(c, mr * rng.uniform(0.34, 0.48), col, leaf=max(0.07, mr * 0.085) / max(0.5, detail),
+                      ncenter=mc, nmix=0.62, aniso=(1, 1, 0.75), density=0.45 * detail, shade=0.45)
+    return top
+
+
+# ---------------------------------------------------------------------------
+# 东京街头物件
+# ---------------------------------------------------------------------------
+POSTER_COLS = [(0.95, 0.92, 0.85), (0.98, 0.98, 0.96), (0.95, 0.85, 0.2), (0.85, 0.15, 0.12),
+               (0.15, 0.35, 0.7), (0.9, 0.55, 0.65), (0.2, 0.55, 0.35), (0.98, 0.6, 0.15)]
+INK_COLS = [(0.08, 0.06, 0.06), (0.75, 0.08, 0.08), (0.08, 0.2, 0.55), (0.1, 0.1, 0.1)]
+
+
+def poster(mb, origin, u, v, rng, layout=None):
+    """
+    一张海报 / 告示：底色 + 几条「文字块」+ 可能有一块「照片」。远看就像真的海报。
+    origin 左下角，u 横边，v 竖边（u×v 指向看的人）。
+    """
+    origin, u, v = Vector(origin), Vector(u), Vector(v)
+    n = u.cross(v).normalized()
+    bg = rng.choice(POSTER_COLS)
+    mb.panel(origin, u, v, mat(f"Poster_{POSTER_COLS.index(bg)}", bg, 0.5), thick=0.003)
+    ink = rng.choice([c for c in INK_COLS])
+    ink_m = mat(f"Ink_{INK_COLS.index(ink)}", ink, 0.5)
+    layout = layout or rng.choice(("text", "photo", "title"))
+    lift = n * 0.002
+    if layout == "photo":
+        pc = rng.choice(POSTER_COLS)
+        mb.panel(origin + u * 0.1 + v * 0.42 + lift, u * 0.8, v * 0.48,
+                 mat(f"Photo_{POSTER_COLS.index(pc)}", (pc[0] * 0.6, pc[1] * 0.7, pc[2] * 0.8), 0.4), thick=0.002)
+        rows = [(0.3, 0.6, 0.06), (0.18, 0.5, 0.04), (0.09, 0.4, 0.03)]
+    elif layout == "title":
+        mb.panel(origin + u * 0.08 + v * 0.75 + lift, u * 0.84, v * 0.15, ink_m, thick=0.002)
+        rows = [(0.6, 0.7, 0.04), (0.5, 0.6, 0.04), (0.4, 0.75, 0.04), (0.3, 0.5, 0.04), (0.15, 0.3, 0.05)]
+    else:
+        rows = [(0.85 - k * 0.11, rng.uniform(0.4, 0.85), 0.045) for k in range(7)]
+    for (yy, ww, hh) in rows:
+        mb.panel(origin + u * 0.08 + v * yy + lift, u * ww, v * hh, ink_m, thick=0.002)
+
+
+def notice_board(mb, base, facing, rng, width=1.2):
+    """町内会掲示板：木框 + 小屋顶 + 贴满告示。base 是地面中心点，facing 是朝向（单位向量，水平）。"""
+    base, facing = Vector(base), Vector(facing).normalized()
+    side = Z.cross(facing).normalized()
+    wood = mat("Board_Wood", (0.35, 0.24, 0.15), 0.8)
+    green = mat("Board_Felt", (0.25, 0.32, 0.25), 0.9)
+    h0, h1 = 0.9, 1.75
+    for s in (-1, 1):
+        mb.box(tuple(base + side * s * (width / 2 + 0.03) + Z * (h1 / 2 + 0.1)), (0.06, 0.06, h1 + 0.2), wood)
+    mb.panel(base - side * (width / 2) + Z * h0, side * width, Z * (h1 - h0), green, thick=0.04)
+    m = Matrix((side, facing, Z)).transposed()
+    mb.obox(tuple(base + Z * (h1 + 0.08) + facing * 0.08), (width + 0.3, 0.3, 0.04), wood,
+            m @ Matrix.Rotation(math.radians(-18), 3, "X"))
+    x = -width / 2 + 0.05
+    while x < width / 2 - 0.25:
+        pw = rng.uniform(0.2, 0.32)
+        ph = rng.uniform(0.28, 0.42)
+        y0 = h0 + rng.uniform(0.05, (h1 - h0) - ph - 0.05)
+        poster(mb, base + side * x + Z * y0 + facing * 0.006, side * pw, Z * ph, rng)
+        x += pw + rng.uniform(0.03, 0.08)
+
+
+def garbage_station(mb, base, facing, rng, width=1.4):
+    """垃圾站：几袋垃圾 + 防乌鸦网（黄绿色）+ 告示牌。"""
+    base, facing = Vector(base), Vector(facing).normalized()
+    side = Z.cross(facing).normalized()
+    bags = [mat("Bag_White", (0.88, 0.9, 0.92), 0.3), mat("Bag_Blue", (0.55, 0.7, 0.85), 0.3),
+            mat("Bag_Yellow", (0.9, 0.85, 0.5), 0.3)]
+    for _ in range(rng.randint(4, 8)):
+        p = base + side * rng.uniform(-width / 2 + 0.2, width / 2 - 0.2) + facing * rng.uniform(0.15, 0.55)
+        r = rng.uniform(0.18, 0.26)
+        mb.sphere(tuple(p + Z * r * 0.8), r, rng.choice(bags), seg=7, rings=5,
+                  scale=(1, rng.uniform(0.8, 1.1), rng.uniform(0.7, 1.0)))
+    net = mat("Crow_Net", (0.55, 0.75, 0.15), 0.8)
+    m = Matrix((side, facing, Z)).transposed()
+    mb.obox(tuple(base + facing * 0.32 + Z * 0.47), (width, 0.7, 0.02), net, m @ Matrix.Rotation(math.radians(-10), 3, "X"))
+    mb.obox(tuple(base + facing * 0.7 + Z * 0.2), (width, 0.02, 0.42), net, m @ Matrix.Rotation(math.radians(-15), 3, "X"))
+    sign = base - facing * 0.02 + Z * 0.9
+    mb.box(tuple(sign - Z * 0.45), (0.04, 0.04, 0.9), mat("Steel_Light", (0.6, 0.6, 0.62), 0.4, 0.6))
+    poster(mb, sign - side * 0.22, side * 0.44, Z * 0.32, rng, layout="title")
+
+
+def mamachari(mb, base, yaw_deg, rng, color=None):
+    """ママチャリ（日本的买菜自行车）：车篮、挡泥板、支架，稍微歪一点停放。"""
+    color = color or rng.choice(((0.85, 0.85, 0.82), (0.15, 0.2, 0.35), (0.6, 0.12, 0.12),
+                                 (0.25, 0.35, 0.25), (0.8, 0.7, 0.5)))
+    frame = mat(f"Bike_{int(color[0]*9)}{int(color[1]*9)}{int(color[2]*9)}", color, 0.35, 0.4)
+    tire = mat("Tire", (0.03, 0.03, 0.03), 0.8)
+    steel = mat("Steel", (0.6, 0.6, 0.62), 0.3, 0.9)
+    o = mb.mark()
+    for dy in (-0.52, 0.52):
+        mb.cyl((-0.02, dy, 0.33), 0.33, 0.04, tire, seg=20, axis="X")
+        mb.cyl((-0.015, dy, 0.33), 0.29, 0.03, steel, seg=16, axis="X")
+        mb.cyl((-0.035, dy, 0.33), 0.04, 0.07, steel, seg=8, axis="X")
+    mb.tube((0, -0.52, 0.33), (0, -0.05, 0.3), 0.022, 0.022, frame)        # 下管
+    mb.tube((0, -0.05, 0.3), (0, 0.38, 0.85), 0.022, 0.022, frame)        # 斜管（女式低跨）
+    mb.tube((0, -0.12, 0.3), (0, -0.2, 0.82), 0.022, 0.022, frame)        # 座管
+    mb.tube((0, -0.2, 0.75), (0, -0.52, 0.33), 0.015, 0.015, frame)
+    mb.tube((0, 0.38, 0.85), (0, 0.52, 0.33), 0.02, 0.02, frame)          # 前叉
+    mb.box((0, -0.2, 0.86), (0.13, 0.26, 0.06), tire)                    # 座垫
+    mb.tube((-0.28, 0.4, 0.98), (0.28, 0.4, 0.98), 0.014, 0.014, steel)  # 车把
+    mb.tube((0, 0.38, 0.85), (0, 0.4, 0.98), 0.018, 0.018, steel)
+    basket = mat("Basket", (0.2, 0.2, 0.22), 0.5, 0.6)
+    for (bx, by, bz, sx, sy, sz) in ((0, 0.62, 0.8, 0.34, 0.01, 0.24), (0, 0.44, 0.8, 0.34, 0.01, 0.24),
+                                    (-0.17, 0.53, 0.8, 0.01, 0.18, 0.24), (0.17, 0.53, 0.8, 0.01, 0.18, 0.24),
+                                    (0, 0.53, 0.68, 0.34, 0.18, 0.01)):
+        mb.box((bx, by, bz), (sx, sy, sz), basket)
+    for dy in (-0.52, 0.52):                                             # 挡泥板
+        mb.box((0, dy - 0.15 * (1 if dy < 0 else -1), 0.62), (0.08, 0.3, 0.015), frame)
+    mb.box((0, -0.62, 0.66), (0.16, 0.3, 0.02), steel)                   # 后货架
+    mb.tube((0.02, -0.5, 0.33), (0.08, -0.45, 0.0), 0.012, 0.012, steel)  # 支架
+    tilt = Matrix.Rotation(math.radians(rng.uniform(-4, 4)), 3, "Y")
+    mb.transform(o, Matrix.Translation(Vector(base)) @ (rot_z(yaw_deg) @ tilt).to_4x4())
+
+
+def stickers(mb, origin, u, v, rng, count=6):
+    """电线杆、墙上的小贴纸 / 小广告（会被雨淋旧的那种）。"""
+    origin, u, v = Vector(origin), Vector(u), Vector(v)
+    n = u.cross(v).normalized()
+    for _ in range(count):
+        c = rng.choice(POSTER_COLS)
+        sw, sh = rng.uniform(0.05, 0.14), rng.uniform(0.05, 0.16)
+        p = origin + u * rng.uniform(0, 1 - sw / max(u.length, 1e-3)) + v * rng.uniform(0, 1 - sh / max(v.length, 1e-3))
+        mb.panel(p + n * 0.003, u.normalized() * sw, v.normalized() * sh,
+                 mat(f"Sticker_{POSTER_COLS.index(c)}", (c[0] * 0.9, c[1] * 0.9, c[2] * 0.88), 0.6), thick=0.001)
+
+
+def block_wall(mb, p0, p1, height, rng, top_cap=True):
+    """ブロック塀：住宅区的水泥砖围墙（会配合院子里的树一起用）。"""
+    p0, p1 = Vector(p0), Vector(p1)
+    d = (p1 - p0)
+    L = d.length
+    d.normalize()
+    m = Matrix((d, Z.cross(d), Z)).transposed()
+    blk = mat("Block_Wall", (0.62, 0.61, 0.58), 0.9)
+    mb.obox(tuple((p0 + p1) / 2 + Z * height / 2), (L, 0.15, height), blk, m)
+    if top_cap:
+        mb.obox(tuple((p0 + p1) / 2 + Z * (height + 0.03)), (L + 0.02, 0.19, 0.06),
+                mat("Block_Cap", (0.7, 0.69, 0.66), 0.8), m)

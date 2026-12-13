@@ -42,7 +42,11 @@ RES = (1920, 1080)
 SAMPLES = 128
 PAINTERLY = True           # Kuwahara 手绘笔触滤镜
 LINE_ART = True            # 动漫描边（细黑线，AnimeHallway 也有用）
+LINE_MODE = "COMPOSITE"    # "COMPOSITE"：后期用法线+深度找边（快，植物自动不描边）
+                           # "FREESTYLE"：Blender 的 Freestyle（植物多的时候非常慢）
 DUST = True                # 空气中飘的光点
+PLANTS = True              # 植物：盆栽、爬墙虎、行道树、杂草（tokyo_props.py）
+CLUTTER = True             # 生活感小物件：海报、告示板、垃圾站、贴纸、路地园艺
 RIM_GLOW = True            # 建筑和天空交界处的柔光（CG DASH 的 glow 层）
 SUN_BEAMS = True           # 光束（CG DASH 的 light rays 层）
 SKY_IMAGE = ""             # 手绘天空图片路径（例如 AnimeHallway 的 Background.jpeg）；留空用程序化天空
@@ -131,68 +135,27 @@ def find_font():
 
 
 # ---------------------------------------------------------------------------
-# MeshBuilder：把很多小零件合成一个物体（快很多）
+# 物件库（tokyo_props.py，要和本文件放在同一个文件夹）
 # ---------------------------------------------------------------------------
-class MB:
-    def __init__(self, name):
-        self.name, self.v, self.f, self.fm, self.mats = name, [], [], [], []
+def _import_props():
+    import importlib
+    dirs = []
+    try:
+        dirs.append(os.path.dirname(os.path.abspath(__file__)))
+    except NameError:
+        pass
+    for t in bpy.data.texts:                       # 在 Blender 文本编辑器里运行时
+        if t.filepath:
+            dirs.append(os.path.dirname(bpy.path.abspath(t.filepath)))
+    for d in dirs:
+        if os.path.isfile(os.path.join(d, "tokyo_props.py")) and d not in sys.path:
+            sys.path.insert(0, d)
+    import tokyo_props
+    return importlib.reload(tokyo_props)
 
-    def _mi(self, mat):
-        if mat not in self.mats:
-            self.mats.append(mat)
-        return self.mats.index(mat)
 
-    def box(self, c, s, mat):
-        cx, cy, cz = c
-        sx, sy, sz = s[0] / 2, s[1] / 2, s[2] / 2
-        o = len(self.v)
-        self.v += [(cx + x * sx, cy + y * sy, cz + z * sz)
-                   for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
-        mi = self._mi(mat)
-        for q in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1),
-                  (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)):
-            self.f.append(tuple(o + i for i in q))
-            self.fm.append(mi)
-
-    def cyl(self, base, r, h, mat, seg=10, axis="Z", r2=None):
-        r2 = r if r2 is None else r2
-        bx, by, bz = base
-        o = len(self.v)
-        for i in range(seg):
-            a = 2 * math.pi * i / seg
-            c, s = math.cos(a), math.sin(a)
-            for rr, hh in ((r, 0), (r2, h)):
-                if axis == "Z":
-                    self.v.append((bx + c * rr, by + s * rr, bz + hh))
-                elif axis == "X":
-                    self.v.append((bx + hh, by + c * rr, bz + s * rr))
-                else:
-                    self.v.append((bx + c * rr, by + hh, bz + s * rr))
-        mi = self._mi(mat)
-        for i in range(seg):
-            j = (i + 1) % seg
-            self.f.append((o + 2 * i, o + 2 * j, o + 2 * j + 1, o + 2 * i + 1))
-            self.fm.append(mi)
-        self.f.append(tuple(o + 2 * i for i in reversed(range(seg)))); self.fm.append(mi)
-        self.f.append(tuple(o + 2 * i + 1 for i in range(seg))); self.fm.append(mi)
-
-    def build(self, coll, bevel=0.0):
-        if not self.v:
-            return None
-        me = bpy.data.meshes.new(self.name)
-        me.from_pydata(self.v, [], self.f)
-        me.polygons.foreach_set("material_index", self.fm)
-        for m in self.mats:
-            me.materials.append(m)
-        me.update()
-        ob = bpy.data.objects.new(self.name, me)
-        coll.objects.link(ob)
-        if bevel > 0:
-            mod = ob.modifiers.new("Bevel", "BEVEL")
-            mod.width = bevel
-            mod.segments = 1
-            mod.limit_method = "ANGLE"
-        return ob
+tp = _import_props()
+MB = tp.MB
 
 
 # ---------------------------------------------------------------------------
@@ -536,6 +499,7 @@ def text(coll, body, loc, rot, size, mat, extrude=0.01):
     cu.materials.append(mat)
     ob = bpy.data.objects.new("Txt_" + body.replace("\n", "")[:6], cu)
     ob.location, ob.rotation_euler = loc, rot
+    ob.pass_index = 1                  # 文字不描边（发光字加黑边很难看）
     coll.objects.link(ob)
     return ob
 
@@ -557,6 +521,15 @@ def build(mode):
     C_WIRE = get_collection("05_Poles_Wires")
     C_BG = get_collection("06_Background")
     C_FX = get_collection("07_Light")
+    C_FOL = get_collection("08_Foliage")      # 植物不描边（见 setup_line_art）
+
+    # 新加的植物和小物件用自己的随机数，不影响原来街道的随机结果（街道还是同一条）
+    prng = random.Random(SEED * 104729 + 3)
+    fol = tp.Foliage("Foliage", prng)
+    fol_far = tp.Foliage("Foliage_Far", prng)
+    CAM_POS = (0.6, -4.0, 1.5)
+    fol.set_lod(CAM_POS, 7.0)
+    fol_far.set_lod(CAM_POS, 7.0)
 
     day = mode == "DAY"
     walls = [
@@ -749,8 +722,16 @@ def build(mode):
                             det.box((X(-0.8), uy - colw / 3 + k * 0.4, z0 + 1.85),
                                     (0.02, 0.32, random.uniform(0.45, 0.75)), random.choice(cloth))
                     if random.random() < 0.3:         # 盆栽
-                        det.cyl((X(-0.85), uy + 0.4, z0 + 0.14), 0.13, 0.25, M["pot"], seg=8)
-                        det.box((X(-0.85), uy + 0.4, z0 + 0.6), (0.35, 0.35, 0.4), M["leaf"])
+                        if PLANTS:
+                            for k in range(prng.randint(1, 3)):
+                                tp.potted_plant(det, fol, (X(-0.85), uy + 0.2 + k * 0.35, z0 + 0.14), prng,
+                                                scale=prng.uniform(0.8, 1.2))
+                            if prng.random() < 0.5:   # 从栏杆垂下来
+                                tp.hanging_plant(fol, (X(-bd - 0.05), uy + 0.4, z0 + 1.15), (-side, 0, 0),
+                                                 prng.uniform(0.6, 1.6), prng)
+                        else:
+                            det.cyl((X(-0.85), uy + 0.4, z0 + 0.14), 0.13, 0.25, M["pot"], seg=8)
+                            det.box((X(-0.85), uy + 0.4, z0 + 0.6), (0.35, 0.35, 0.4), M["leaf"])
 
         if kind == "shop":
             sf = w - 0.6
@@ -764,6 +745,17 @@ def build(mode):
                     mb.box((X(-0.03), y0 + 0.3 + sf * k / nm, 1.4), (0.08, 0.06, 2.8), M["frame_dark"])
                 mb.box((X(-0.03), cy, 2.1), (0.08, sf, 0.06), M["frame_dark"])
                 mb.box((X(-0.03), cy, 0.1), (0.1, sf, 0.2), M["frame_dark"])
+            if PLANTS and prng.random() < 0.5:        # 店门口的盆栽
+                for k in range(prng.randint(1, 3)):
+                    tp.potted_plant(det, fol, (X(-0.3), y0 + 0.5 + k * 0.45 + (w - 1.6) * (prng.random() < 0.5), 0),
+                                    prng, scale=prng.uniform(0.9, 1.4))
+            if CLUTTER and prng.random() < 0.6:       # 店门旁边贴的海报
+                py = y0 + 0.32
+                for k in range(prng.randint(1, 3)):
+                    pw_, ph_ = prng.uniform(0.4, 0.55), prng.uniform(0.55, 0.75)
+                    tp.poster(det, (X(-0.09), py if side < 0 else py + pw_, 1.0 + prng.uniform(0, 0.4)),
+                              (0, side * -1 * pw_ if side > 0 else pw_, 0), (0, 0, ph_), prng)
+                    py += pw_ + 0.05
             bm = random.choice(boards)
             sh = 0.75
             det.box((X(-0.12), cy, 3.0 + sh / 2), (0.2, sf, sh), bm)
@@ -790,6 +782,9 @@ def build(mode):
             det.box((X(-0.03), y0 + 0.9, 1.05), (0.06, 0.9, 2.1), M["door"])      # 铁门
             det.box((X(-0.1), y0 + 0.9, 2.35), (0.12, 0.2, 0.12), M["lamp"])      # 门灯
             det.box((X(-0.08), y0 + 1.7, 1.1), (0.15, 0.35, 0.3), M["steel"])     # 信箱
+            if PLANTS and prng.random() < 0.65 and w > 4.5:                       # 路地园艺
+                tp.pot_cluster(det, fol, (X(0.0), y0 + 2.1, 0.0), (0, 1, 0), (-side, 0, 0), prng,
+                               length=min(2.4, w - 3.2), rows=prng.choice((1, 2)))
 
         for py in ((y0 + 0.15, y0 + w - 0.15) if random.random() < 0.6 else (y0 + 0.15,)):
             det.cyl((X(-0.08), py, 0), 0.05, H + 0.9, M["pipe"] if random.random() < 0.7 else M["pipe_dark"], seg=8)
@@ -818,8 +813,18 @@ def build(mode):
         if random.random() < 0.3 and floors >= 4:
             det.box((rx, cy, H + 1.2), (2.5, min(3.0, w * 0.5), 2.4), wall)
 
+        if PLANTS:
+            if prng.random() < 0.22 and kind == "apartment":       # 爬墙虎
+                iw = min(w - 0.4, prng.uniform(2.0, 4.5))
+                iy = y0 + prng.uniform(0.2, max(0.2, w - iw - 0.2))
+                tp.ivy_wall(fol, (X(-0.02), iy if side < 0 else iy + iw, 0.0), (0, 1 if side < 0 else -1, 0),
+                            (-side, 0, 0), iw, min(H * 0.8, prng.uniform(3.0, 8.0)), prng)
+            tp.weeds(fol, (X(-0.05), y0 + 0.1, 0.0), (X(-0.05), y0 + w - 0.1, 0.0), prng, density=0.6)
+        fronts.append(dict(side=side, y0=y0, w=w, fx=fx, kind=kind, H=H))
         mb.build(C_BLD, bevel=0.03)
         det.build(C_DET)
+
+    fronts = []
 
     def row(side):
         y, idx = -12.0, 0
@@ -842,6 +847,36 @@ def build(mode):
 
     row(-1)
     row(1)
+
+    # ================= 镜头前的植物（设计过的，不靠随机）=================
+    # 新海诚的画面里，离镜头近的地方一定有「生活」：门口一排盆栽、墙上的爬墙虎、
+    # 店门口的大盆观叶植物。远处随机就好，近处要安排。
+    if PLANTS:
+        hero = MB("Hero_Plants")
+        for fr in fronts:
+            ys, ye = max(fr["y0"] + 0.3, 0.3), min(fr["y0"] + fr["w"] - 0.3, 16.0)   # 镜头看得到的那一段
+            if ye - ys < 1.2:
+                continue
+            sd_, fx_ = fr["side"], fr["fx"]
+            out_ = (-sd_, 0, 0)
+            if fr["kind"] == "shop":
+                y_ = ys + 0.1
+                for k in range(prng.randint(3, 5)):
+                    if y_ > ye:
+                        break
+                    tp.potted_plant(hero, fol, (fx_ - sd_ * 0.4, y_, 0), prng,
+                                    kind=prng.choice(("tall", "bush", "flower", "box")), scale=prng.uniform(1.1, 1.6))
+                    y_ += prng.uniform(0.45, 0.7)
+            else:
+                iw = min(ye - ys, prng.uniform(2.5, 4.5))
+                tp.ivy_wall(fol, (fx_ - sd_ * 0.02, ye, 0.0), (0, -1, 0), out_, iw,
+                            min(fr["H"] * 0.7, prng.uniform(4.0, 7.0)), prng, coverage=1.0)
+                ps = max(ys, fr["y0"] + 2.1)
+                if ye - iw - ps > 0.8:
+                    tp.pot_cluster(hero, fol, (fx_, ps, 0.0), (0, 1, 0), out_, prng, length=ye - iw - ps, rows=2)
+        # 左前方一棵细细的庭院树（シマトネリコ），叶子挡住画面左上角 = 前景框
+        tp.tree(hero, fol, (-RH - 0.1, -1.2, 0), prng, height=6.5, crown=1.9, kind="zelkova", detail=1.0)
+        hero.build(C_DET, bevel=0.005)
 
     # ================= 街道细节 =================
     st = MB("Street_Details")
@@ -872,15 +907,26 @@ def build(mode):
         st.box((x, y - 0.2, 0.9), (0.12, 0.25, 0.06), M["tire"])
         st.box((x, y + 0.48, 0.95), (0.55, 0.04, 0.04), M["steel"])
         st.box((x, y + 0.6, 0.85), (0.3, 0.25, 0.2), M["steel"])
-    for k in range(3):
-        bicycle(-RH + 0.75, 14 + k * 0.55)
-    bicycle(RH - 0.7, 22)
+    if CLUTTER:                                        # ママチャリ，停得不太整齐
+        for k in range(3):
+            tp.mamachari(st, (-RH + 0.75, 14 + k * 0.6, 0), prng.uniform(-6, 6), prng)
+        tp.mamachari(st, (RH - 0.7, 22, 0), 180 + prng.uniform(-8, 8), prng)
+    else:
+        for k in range(3):
+            bicycle(-RH + 0.75, 14 + k * 0.55)
+        bicycle(RH - 0.7, 22)
     for y in (30, 30.6):                               # 三角锥
         st.cyl((RH - 0.6, y, 0), 0.18, 0.7, M["orange"], r2=0.03, seg=12)
         st.box((RH - 0.6, y, 0.02), (0.38, 0.38, 0.04), M["orange"])
     for (x, y) in ((-RH + 0.4, 3.0), (-RH + 0.4, 3.5), (RH - 0.35, 27), (-RH + 0.4, 33)):
-        st.cyl((x, y, 0), 0.17, 0.36, M["pot"], r2=0.2, seg=10)
-        st.box((x, y, 0.62), (0.45, 0.45, 0.5), random.choice((M["leaf"], M["leaf2"])))
+        if PLANTS:
+            tp.potted_plant(st, fol, (x, y, 0), prng, kind=prng.choice(("bush", "flower", "tall")), scale=1.5)
+        else:
+            st.cyl((x, y, 0), 0.17, 0.36, M["pot"], r2=0.2, seg=10)
+            st.box((x, y, 0.62), (0.45, 0.45, 0.5), random.choice((M["leaf"], M["leaf2"])))
+    if CLUTTER:
+        tp.notice_board(st, (-RH + 0.25, 9.0, 0), (1, 0, 0), prng)          # 町内会告示板
+        tp.garbage_station(st, (RH - 0.15, 18.0, 0), (-1, 0, 0), prng)     # 垃圾站
     st.build(C_DET, bevel=0.01)
 
     sg = MB("Road_Signs")                               # 反光镜 + 停止 + 限速
@@ -926,6 +972,10 @@ def build(mode):
             pw.box((pole_x, py + (0.22 if k % 2 else -0.22), 2.5 + k * 0.45), (0.03, 0.18, 0.03), M["steel"])
         pw.box((pole_x + 0.21, py, 2.0), (0.02, 0.28, 0.7), random.choice(boards))
         pw.box((pole_x + 0.2, py, 1.4), (0.02, 0.25, 0.12), M["white"])
+        if CLUTTER:                                     # 小贴纸、小广告
+            tp.stickers(pw, (pole_x + 0.19, py - 0.12, 0.8), (0, 0.24, 0), (0, 0, 1.6), prng, count=prng.randint(3, 7))
+        if PLANTS:
+            tp.weeds(fol, (pole_x - 0.1, py - 0.25, 0), (pole_x + 0.1, py + 0.25, 0), prng, density=4)
         pw.box((pole_x + 0.6, py, 5.5), (1.2, 0.05, 0.05), M["steel"])   # 路灯
         pw.box((pole_x + 1.2, py, 5.42), (0.45, 0.18, 0.08), M["lamp"])
         if not day:
@@ -1007,15 +1057,31 @@ def build(mode):
         pass
 
     tr = MB("Trees")
-    for (x, y) in ((-14, 30), (12, 55), (-11, 70), (15, 25), (-18, 95), (10, 100)):
+    if PLANTS:                                          # 楼缝里露出来的行道树、院子里的树
+        for (x, y, kind, h) in ((-14, 30, "zelkova", 9), (12, 55, "zelkova", 10), (-11, 70, "round", 8),
+                                (15, 25, "zelkova", 9), (-18, 95, "ginkgo", 12), (10, 100, "zelkova", 11),
+                                (-7.0, CROSS_Y + 0.5, "zelkova", 14), (8.0, CROSS_Y - 0.5, "sakura", 8)):
+            tp.tree(tr, fol_far, (x, y, 0), prng, height=h, crown=h * 0.38, kind=kind, detail=0.7)
+    for (x, y) in (() if PLANTS else ((-14, 30), (12, 55), (-11, 70), (15, 25), (-18, 95), (10, 100))):
         tr.cyl((x, y, 0), 0.25, 4.0, M["bark"], seg=8)
         for _ in range(9):
             s = random.uniform(1.4, 2.6)
             tr.box((x + random.uniform(-1.5, 1.5), y + random.uniform(-1.5, 1.5), 4.0 + random.uniform(0, 3)),
                    (s, s, s * 0.8), random.choice((M["leaf"], M["leaf2"])))
     t_ob = tr.build(C_BG)
-    if t_ob:
+    if t_ob and not PLANTS:
         sub = t_ob.modifiers.new("Soft", "SUBSURF"); sub.levels = 2; sub.render_levels = 2
+
+    near_ob = fol.build(C_FOL)
+    far_ob = fol_far.build(C_FOL)
+    for ob in (near_ob, far_ob):       # pass_index=1：后期描边时跳过植物
+        if ob:
+            ob.pass_index = 1
+    if far_ob:                         # 远处的树不挡巷子里的太阳
+        try:
+            far_ob.visible_shadow = False
+        except AttributeError:
+            pass
 
     # ================= 空气中的灰尘光点（CG DASH 的 particles）=================
     if DUST:
@@ -1047,7 +1113,7 @@ def build(mode):
     # ================= 相机 =================
     cd = bpy.data.cameras.new("Camera"); cd.lens = 18; cd.sensor_width = 36
     cam = bpy.data.objects.new("Camera", cd)
-    cam.location = (0.6, -4.0, 1.5)
+    cam.location = CAM_POS
     target = Vector((-0.2, 60.0, 21.0))          # 微微仰视，让天空占更多画面
     cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
     bpy.context.scene.collection.objects.link(cam)
@@ -1101,8 +1167,12 @@ def setup_render(engine, mode):
     vl = bpy.context.view_layer
     vl.use_pass_mist = True
     vl.use_pass_environment = True
-    if LINE_ART:
+    if LINE_ART and LINE_MODE == "FREESTYLE":
         setup_line_art(sc)
+    if LINE_ART and LINE_MODE == "COMPOSITE":
+        vl.use_pass_normal = True
+        vl.use_pass_z = True
+        vl.use_pass_object_index = True
     setup_compositor(sc, mode, add_contrast=not look_ok)
 
 
@@ -1126,6 +1196,11 @@ def setup_line_art(sc):
     ls.select_crease = True
     ls.select_contour = True
     ls.select_external_contour = True
+    fol = bpy.data.collections.get("08_Foliage")
+    if fol:                                    # 植物不描边，不然每片叶子都是黑线
+        ls.select_by_collection = True
+        ls.collection = fol
+        ls.collection_negation = "EXCLUSIVE"
     ls.linestyle.color = (0.06, 0.05, 0.07)
     ls.linestyle.alpha = 0.85
     ls.linestyle.thickness = 1.0
@@ -1208,11 +1283,57 @@ def setup_compositor(sc, mode, add_contrast=False):
             l.new(im.outputs["Image"], sc_.inputs["Image"])
             sky = sc_.outputs[0]
 
+        line_fac = None
+        # 1.5 描边（法线变化大的地方 = 折角，深度跳变的地方 = 轮廓），植物不描
+        if LINE_ART and LINE_MODE == "COMPOSITE" and rl.outputs.get("Normal") is not None:
+            def sobel(src):
+                f = n.new("CompositorNodeFilter")
+                set_menu(f, "Type", "Sobel", "filter_type", "SOBEL")
+                set_in(f, ("Factor", "Fac"), 1.0)
+                l.new(src, f.inputs["Image"])
+                bw = n.new("CompositorNodeRGBToBW")
+                l.new(f.outputs[0], bw.inputs[0])
+                return bw.outputs[0]
+
+            def smooth_step(v, lo, hi):      # (v-lo)/(hi-lo) 夹在 0~1
+                return cmath("MINIMUM", cmath("MAXIMUM", cmath("MULTIPLY", cmath("SUBTRACT", v, lo),
+                                                               1.0 / (hi - lo)), 0.0), 1.0)
+            e_n = smooth_step(sobel(rl.outputs["Normal"]), 0.55, 1.1)
+            logd = cmath("LOGARITHM", cmath("MAXIMUM", rl.outputs["Depth"], 0.1), 2.718)
+            e_d = smooth_step(sobel(logd), 0.12, 0.3)
+            edge_ = cmath("MAXIMUM", e_n, e_d)
+            thin = n.new("CompositorNodeDilateErode")    # Sobel 线有 3 像素粗，收细一点
+            if "Size" in thin.inputs:
+                thin.inputs["Size"].default_value = -1
+                set_menu(thin, "Type", "Distance")
+            else:
+                thin.mode = "DISTANCE"; thin.distance = -1
+            l.new(edge_, thin.inputs[0])
+            edge_ = cmath("MAXIMUM", thin.outputs[0], cmath("MULTIPLY", edge_, 0.35))
+            idm = n.new("CompositorNodeIDMask")
+            if "Index" in idm.inputs:
+                idm.inputs["Index"].default_value = 1
+            else:
+                idm.index = 1
+            l.new(rl.outputs.get("IndexOB") or rl.outputs["Object Index"], idm.inputs[0])
+            dil = n.new("CompositorNodeDilateErode")
+            if "Size" in dil.inputs:
+                dil.inputs["Size"].default_value = 2
+            else:
+                dil.distance = 2
+            l.new(idm.outputs[0], dil.inputs[0])
+            edge_ = cmath("MULTIPLY", edge_, cmath("SUBTRACT", 1.0, dil.outputs[0]))
+            line_fac = cmath("MULTIPLY", edge_, 0.8)
+        else:
+            line_fac = None
+
         # 2. 建筑层叠在天空上
         ao = n.new("CompositorNodeAlphaOver")
         l.new(sky, node_in(ao, "Background", 1)) if "Background" in ao.inputs else l.new(sky, ao.inputs[1])
         l.new(img, node_in(ao, "Foreground")) if "Foreground" in ao.inputs else l.new(img, ao.inputs[2])
         last = ao.outputs[0]
+        if line_fac is not None:
+            last = cmix("MIX", line_fac, last, (0.07, 0.06, 0.08))
 
         # 3. Mist：远处染成空气色（只作用在建筑上，天空不动）
         mist = rl.outputs.get("Mist")
