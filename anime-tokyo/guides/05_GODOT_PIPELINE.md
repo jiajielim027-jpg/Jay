@@ -340,3 +340,64 @@ Godot 编辑器 → Editor → Manage Export Templates → Download and Install�
 6. **6b-5 发布**：网页版（问过用户后）+ 桌面版。
 
 每一步的验收：**用户在自己的电脑和手机上打开，自己走一走，说可以。**
+
+---
+
+## 11. 给 Claude 和 Gemini 装的 Godot skill / MCP（只选高星的）
+
+> 2026-12-13 在 GitHub 搜索，按星数排，读过每个项目的 README。**Phase 6b 开始时才装**，不要现在装（用不到，还会占 skill 清单的位置）。
+
+### 11.1 推荐装的 4 个
+
+| 星数 | 项目 | 作用 | 对我们哪一步有用 |
+|---|---|---|---|
+| 14,987 | **gamedev-skills/awesome-gamedev-agent-skills**（Apache-2.0） | 16 个 Godot skill：`godot-gdscript`、`godot-nodes-scenes`、`godot-physics`（碰撞、Area）、`godot-ui-control`、`godot-shaders`（有无界面编译检查）、`godot-3d-essentials`（相机、灯、WorldEnvironment、材质）、`godot-resources`（线程加载）、`godot-audio`、`godot-export`（命令行导出、网页 COOP/COEP）、`godot-gdscript-headless-testing` 等；router 会按任务自动挑 2～3 个 | 6b 全部步骤：写 player.gd、door.gd、shader、导出网页版 |
+| 7,675 | **htdt/godogen**（MIT） | `engine-guide`：Godot 项目结构、**无界面截图/录像**（AI 可以自己截图看画面）、「不报错但会失败」的坑 | 6b-0 并排比较截图；每一步交图给 Claude |
+| 7,038 | **Coding-Solo/godot-mcp**（MIT） | MCP 服务器：打开编辑器、**运行项目、读调试输出和错误**、停止、建场景、加节点、读项目信息 | AI 改完代码自己跑、自己修错，不用用户帮忙复制错误 |
+| 4,080 | **hi-godot/godot-ai**（MIT） | MCP + Godot 插件：连接**开着的编辑器**，46 个工具（场景、节点、脚本、信号、材质、粒子、相机、环境、UI）；要 Godot 4.7+、`uv` | 在编辑器里摆场景、调 WorldEnvironment（Glow、雾）、调粒子 |
+
+**不装的**：
+- `htdt/godogen` 的 `asset-gen`：生成图片、3D 模型、声音，要付费 API key（OpenAI、xAI、Gemini、Tripo）或 NVIDIA 显卡。我们的模型和画面全部来自 Blender，不需要。
+- `Donchitos/Claude-Code-Game-Studios`（43k★）：星最多，但它是一个「描述一个游戏 → 做出网页小游戏」的整套仓库模板，有自己的 49 个 agent 和流程。它自己写着 Godot 路线「还没被验证」。放进来会跟我们的 PLAN 和任务卡冲突 → **不用**。
+- 其他 Godot MCP（godot-mcp-pro 656★、Godot-MCP 627★、GoPeak 278★……）：星数少，不用。
+- `Calinou/awesome-godot`（11k★）只是清单，需要找插件时查。
+
+### 11.2 怎么装（在 Godot 项目文件夹 `godot/` 里）
+
+**skill（Gemini / Antigravity 和 Claude 都能读）**
+```bash
+cd godot
+# gamedev skills：只装 router + godot（Claude Code 的插件方式）
+claude plugin marketplace add gamedev-skills/awesome-gamedev-agent-skills
+claude plugin install router@awesome-gamedev-agent-skills
+claude plugin install godot@awesome-gamedev-agent-skills
+# 给 Antigravity / Gemini：用 skills CLI（需要 Node.js 22.20+），装的时候只选 router 和 godot 相关的
+npx skills add gamedev-skills/awesome-gamedev-agent-skills
+# godogen：装的时候只留 engine-guide
+npx skills add htdt/godogen
+```
+- `npx skills add` 会问你用哪些 agent，选 **Claude Code** 和 **Antigravity**。文件会放在项目的 `.agents/skills/`（Antigravity、Gemini CLI 读这里）和 `.claude/skills/`（Claude Code）。
+- Antigravity 不读项目里「链接」的文件夹，只读复制进来的（godogen README 写的）。
+- 装完把不要的 skill 文件夹删掉（例如 `asset-gen`、Unity、Unreal 的）。
+
+**MCP**
+```bash
+# Coding-Solo/godot-mcp（需要 Node.js 18+）
+claude mcp add godot -e GODOT_PATH="<Godot 4.8 的完整路径>" -- npx @coding-solo/godot-mcp
+# Antigravity / Gemini：在它的 MCP 设置里加同样的 command（npx）和参数（@coding-solo/godot-mcp）
+```
+```
+# hi-godot/godot-ai：
+# 1. 装 uv（Windows PowerShell：irm https://astral.sh/uv/install.ps1 | iex；Mac：curl -LsSf https://astral.sh/uv/install.sh | sh）
+# 2. Godot 编辑器 → AssetLib 搜「Godot AI」安装（或从 GitHub release 放进 godot/addons/godot_ai/）
+# 3. Project → Project Settings → Plugins → 打开 Godot AI
+# 4. 编辑器里的 Godot AI 面板 → 在 Claude Code 和 Antigravity 旁边按 Configure → 重启客户端
+```
+- 两个 MCP 可以都装：`godot-mcp` 负责「跑游戏、读错误」，`godot-ai` 负责「在编辑器里改东西」。如果 AI 弄混了，先只留 `godot-ai`。
+
+### 11.3 安全和注意事项（一定要做）
+- **skill 是会被 AI 照着做的说明书。** 装之前 Claude 先看一遍要装的 skill 文件（尤其是有没有叫 AI 上传文件、改全局设置、跑来路不明的脚本的内容）。
+- 版本：gamedev skills 按 Godot **4.7.2** 写的，我们用 **4.8**。大部分一样；如果 skill 说的和本文 §2 的官方文档事实冲突，**以本文为准**（例如：我们用单线程网页导出，不需要 COOP/COEP 设置）。
+- 这些 skill 是通用的游戏开发知识，**不知道我们的规则**：光影只在 Blender 烘焙、只用 Compatibility、只用 GDScript、不在 Godot 里重新打光。派任务时 Claude 要在话里再写一次这几条。
+- `godot-ai` 有匿名使用统计（README 写的），可以在它的设置里关掉。
+- 星数是 2026-12-13 查的，装之前再看一眼仓库还在维护（最近有更新）。

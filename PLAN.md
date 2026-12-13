@@ -391,6 +391,19 @@ Claude 在云端打不开 YouTube，以下是搜索到的，**还没看过、没
 | 122,050 | [godotengine/godot](https://github.com/godotengine/godot)（MIT） | **Phase 6b 的游戏引擎**。4.8 稳定版；Compatibility 渲染器支持核显和网页导出 |
 | — | [godotengine/godot-docs](https://github.com/godotengine/godot-docs) | 官方文档原文（docs.godotengine.org 打不开时，可以在这里读 .rst 原文） |
 
+**给 AI（Claude / Gemini）用的 Godot skill 和 MCP（Phase 6b 装，2026-12-13 查的星数）：**
+
+| 星数 | 项目 | 是什么 | 我们用不用 |
+|---|---|---|---|
+| 14,987 | [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills)（Apache-2.0） | 79 个游戏开发 skill + 自动挑 skill 的 router；**Godot 有 16 个**（GDScript、场景、物理、UI、shader、3D、资源加载、音频、**导出**、无界面测试……），按官方文档写、对 Godot 4.7.2 测过；支持 Claude Code、Gemini CLI、**Antigravity** | ✅ **装**：只装 `router` + `godot` 两包（全部装会让 skill 清单太长） |
+| 7,675 | [htdt/godogen](https://github.com/htdt/godogen)（MIT） | 给 Claude Code、Codex、**Antigravity** 的 skill：`engine-guide`（Godot 项目结构、**无界面截图和录像**、没有报错的坑）和 `asset-gen` | ✅ 装 `engine-guide`；❌ `asset-gen` 不用（要付费 API key 或 NVIDIA 显卡） |
+| 7,038 | [Coding-Solo/godot-mcp](https://github.com/Coding-Solo/godot-mcp)（MIT） | MCP：让 AI 打开 Godot 编辑器、**运行游戏、读错误输出**、建场景、加节点 | ✅ **装**：AI 写完代码可以自己跑、自己看报错 |
+| 4,080 | [hi-godot/godot-ai](https://github.com/hi-godot/godot-ai)（MIT） | MCP：连接**开着的 Godot 编辑器**，46 个工具 / 120+ 操作（场景、节点、脚本、材质、粒子、相机、环境、UI）；一键配置 26 种客户端，包括 Claude Code、**Antigravity**、Gemini CLI；要 Godot 4.7+ | ✅ 装（我们用 4.8）；和上一个二选一也可以，先试这个 |
+| 11,096 | [Calinou/awesome-godot](https://github.com/Calinou/awesome-godot)（CC-BY-4.0） | Godot 免费插件、脚本大清单 | 📖 找插件先查这里 |
+| 43,088 | [Donchitos/Claude-Code-Game-Studios](https://github.com/Donchitos/Claude-Code-Game-Studios)（MIT） | 星最多，但它是「从零做一个**网页小游戏**」的整套模板；自己写着 Godot 路线「还没被验证」 | ❌ 不用：跟我们的流程（Blender 烘焙 + Godot）不合，会跑歪 |
+
+安装方法、安全注意事项：`anime-tokyo/guides/05_GODOT_PIPELINE.md` §11。
+
 **PLATEAU 专用工具（星数不多，但是官方或专门做这件事的，没有高星的替代）：**
 
 | 星数 | 项目 | 用途 |

@@ -13,6 +13,7 @@
 
 ## 步骤（每一步都要用户试玩确认才进下一步）
 ### 6b-0 测试（最重要：确认用户的电脑跑得动、画面对）
+0. 照 `05_GODOT_PIPELINE.md` §11 装 Godot 的 skill 和 MCP（gamedev-skills 的 router + godot、godogen 的 engine-guide、godot-mcp、godot-ai）。装之前 Claude 先看 skill 内容。
 1. gemini-B：P2 的街角做 UV2、烘焙白天光照图（`05` §4.2、§4.3），导出 .glb。
 2. gemini-C：新 Godot 项目 `godot/`（Renderer = **Compatibility**），`baked_lit.gdshader`、`player.gd`（`05` §6.1、§6.2），导入 .glb，换材质。
 3. 同一个相机位置：Blender 渲染图 vs Godot 截图，并排 → `anime-tokyo/renders/P6B/00_compare.jpg`。差太多（颜色、亮度）就回去调烘焙的颜色空间和 `light_gain`，把结论写回 `05` §4.3。
