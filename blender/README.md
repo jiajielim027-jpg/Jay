@@ -1,47 +1,61 @@
-# 黄昏东京小巷 · Tokyo Dusk Alley
+# 东京小巷 · Tokyo Alley（新海诚风格）
 
-用 Blender Python 脚本自动生成新海诚风格的东京小巷基础场景。
+用一个 Blender Python 脚本自动生成有细节的东京小巷，有白天和黄昏两种版本。
 
-![preview](preview_tokyo_dusk_alley.png)
+| 白天（蓝天积云） | 黄昏（晚霞） |
+|---|---|
+| ![day](preview_day.png) | ![dusk](preview_dusk.png) |
+
+## 参考的做法
+
+**核心结论（参考图里的手绘草稿写得很清楚）："Simple Box, Strong Light, Warm Tone"**：
+细节感主要不是来自复杂的模型，而是来自**强烈的光、温暖的色调和后期合成**。
+
+| 参考 | 学到的做法 | 脚本里怎么做 |
+|---|---|---|
+| **AnimeHallway**（.blend 项目文件） | 模型其实很简单（方块加倒角）；Standard 色彩加高对比；黑色 Line Art 描边；后期链：调色 → Kuwahara → Fog Glow（阈值 0）→ 曝光 -0.3 → 正片叠底 40% → 轻微锐化；窗外用一张手绘背景图 | 照这个后期链做；Freestyle 描边；`SKY_IMAGE` 可以放手绘天空 |
+| **CG DASH**（Comp 素材 + Premiere 项目） | 分层合成：手绘天空 + 透明背景的建筑 + Mist（远处变淡）+ 轮廓 Glow + 光束 + 光点粒子 + 镜头光晕 + Lumetri 调色 | 在 Blender 合成器里一次做完：Env/天空图 → Alpha Over → Mist 雾 → Sobel 边缘模糊做 Glow → Sun Beams → 光点 |
+| **mclelun**（Evening Classroom 等） | 强烈的低角度阳光、清晰的投影、深蓝紫色暗部、亮暗对比非常大 | 天光调暗（阴影更深），太阳更强更暖 |
+| **YisenCinema**（铃芽之旅风格） | 细节模型加 PBR 贴图 | 窗框、栏杆、管道都是真的模型；墙面有瓷砖缝和雨水污渍 |
 
 ## 场景里有什么
 
-| 分类（Collection） | 内容 |
-|---|---|
-| 01_Road | 湿润沥青（积水倒影）、白色路边线、十字路口、斑马线、停止线、窨井盖 |
-| 02_Buildings | 两侧住宅和商铺、程序化窗户（部分亮灯）、阳台、栏杆、屋顶护栏 |
-| 03_Props | 自动贩卖机、竖招牌、雨棚、空调外机、晾的衣服、盆栽、水箱、路口反光镜 |
-| 04_Poles_Wires | 电线杆、横担、绝缘子、变压器、路灯、交错的电线（带自然下垂） |
-| 05_Skyline | 远景高楼（新宿式天际线）、航空障碍灯 |
-| 06_Light_FX | 低角度夕阳、路灯、体积雾（丁达尔光） |
-| World | 新海诚式晚霞渐变天空 + 太阳光晕 + 程序化云层 |
+- **建筑**：瓷砖、水泥、涂料外墙（有雨水污渍）；铝窗框和中梃、窗台、窗户铁格栅；阳台（铁栏杆、实心墙或磨砂板三种）、阳台隔板；楼层线、女儿墙、压顶
+- **生活感**：空调外机（有风扇）、冷媒管、排水管和管卡、电表箱、晾的衣服、盆栽、铁门、门灯、信箱
+- **屋顶**：水箱（有支架）、电视天线、空调外机、机房
+- **商铺**：日文招牌（喫茶、ラーメン、居酒屋……）、竖招牌（カラオケ、スナック……）、雨棚、玻璃门窗、卷帘门
+- **街道**：沥青路面（有裂缝、补丁、积水）、侧沟盖板、斑马线、路面"止まれ"、窨井盖、自动贩卖机、回收箱、自行车、三角锥、反光镜、停止和限速标志
+- **电线杆**：横担、绝缘子、变压器、通讯盒、脚踏钉、电线杆广告、路灯；下垂的电线、拉到房子的引入线
+- **远景**：玻璃幕墙高楼（有航空障碍灯）、中景屋顶、树；用 Mist 做空气透视
+- **天空**：高空积云（朝太阳的一面亮、背光的一面蓝灰）、地平线的大积云、太阳光晕
 
 ## 使用方法
 
-1. 安装 [Blender](https://www.blender.org/)（4.2 或更新版本，5.x 也可以）
+1. 安装 [Blender](https://www.blender.org/)（4.2 或以上，5.x 也可以）
 2. 新建文件，切到 **Scripting** 工作区
-3. 打开 `tokyo_dusk_alley.py`，点 ▶ **Run Script**
+3. 打开 `tokyo_alley.py`，点 ▶ **Run Script**
 4. 按小键盘 `0` 进入相机视角，按 `F12` 渲染
 
-命令行渲染：
+命令行：
 
 ```bash
-blender -b -P tokyo_dusk_alley.py -- --render out.png              # EEVEE
-blender -b -P tokyo_dusk_alley.py -- --use-cycles --render out.png # Cycles
+blender -b -P tokyo_alley.py -- --render day.png           # 白天
+blender -b -P tokyo_alley.py -- --dusk --render dusk.png   # 黄昏
 ```
 
-## 可以调的参数（脚本最上面）
+## 参数（脚本最上面）
 
-- `SEED`：换个数字，就是另一条街
-- `SUN_ELEVATION`：太阳高度，越低越黄昏
-- `FOG_DENSITY`：空气雾浓度
-- `ENGINE`：`"EEVEE"` 比较快，`"CYCLES"` 比较真实
-- `PAINTERLY`：Kuwahara 滤镜，让画面有手绘笔触感
-- `LINE_ART`：Freestyle 动漫描边
+- `TIME_OF_DAY`：`"DAY"` 或 `"DUSK"`
+- `SEED`：换个数字，就会生成另一条街
+- `ENGINE`：`"CYCLES"`（推荐，预览图用的就是它）或 `"EEVEE"`（比较快，未测试）
+- `PAINTERLY`：Kuwahara 手绘笔触滤镜
+- `LINE_ART`：Freestyle 描边
+- `DUST` / `RIM_GLOW` / `SUN_BEAMS`：光点、轮廓柔光、光束
+- `SKY_IMAGE`：手绘天空图片路径（不填就用程序化天空）
+- `FONT_PATH`：日文字体路径。留空会自动找系统字体（Windows 的游ゴシック、メイリオ，Mac 的ヒラギノ）。找不到的话，招牌字会变成方块
 
-## 下一步可以加的细节
+## 下一步
 
-- 用 PLATEAU 的真实东京建筑替换远景
-- 招牌换成真的日文文字（Blender 里要先加载日文字体）
-- 平交道、电车、自行车、樱花、雨滴
-- 渲染后在 Photoshop 里手绘加工（paint-over）
+- 手绘加工（paint-over）：渲染后在 Photoshop 或 Krita 里画云、光束、边缘高光（mclelun 的教程后半段就是在做这个）
+- 用真实照片贴图替换程序材质（Poly Haven、ambientCG）
+- 换成其他镜头：平交道、天桥、神社楼梯
