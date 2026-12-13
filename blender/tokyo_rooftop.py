@@ -53,8 +53,32 @@ def fence(mb, p0, p1, mat_, h=2.0, post=2.0, bar=0.11):
         mb.tube(p0 + Z * zz, p1 + Z * zz, 0.03, 0.03, mat_, seg=6)
 
 
+def sheet_mat(name, color):
+    """晾的布：漫反射 + 透光（逆光时会发亮，新海诚画里的白床单常常是这样）。"""
+    m = bpy.data.materials.get(name)
+    if m:
+        return m
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    n, l = m.node_tree.nodes, m.node_tree.links
+    b = n.get("Principled BSDF")
+    b.inputs["Base Color"].default_value = (*color, 1)
+    b.inputs["Roughness"].default_value = 0.85
+    tr = n.new("ShaderNodeBsdfTranslucent")
+    tr.inputs["Color"].default_value = (color[0] * 0.9, color[1] * 0.85, color[2] * 0.75, 1)
+    mix = n.new("ShaderNodeMixShader")
+    mix.inputs[0].default_value = 0.35
+    out = n.get("Material Output")
+    l.new(b.outputs[0], mix.inputs[1]); l.new(tr.outputs[0], mix.inputs[2])
+    l.new(mix.outputs[0], out.inputs["Surface"])
+    m.diffuse_color = (*color, 1)
+    return m
+
+
 def build(mode):
     P = shot.begin(mode)
+    if P.get("beams"):
+        ta.PRESETS[mode] = dict(ta.PRESETS[mode], beams=P["beams"] * (1.6 if mode == "DAY" else 1.0))   # 阈值越高光束越少
     rng = random.Random(SEED)
     crng = random.Random(SEED + 300)          # 周围的城市
     frng = random.Random(SEED * 7919 + 9)     # 植物
@@ -74,9 +98,9 @@ def build(mode):
 
     # ================= 屋顶 =================
     rf = MB("Roof")
-    floor = ta.weathered("Roof_Floor", (0.56, 0.6, 0.55), tiles=(1.2, 1.2, False), streaks=0.4)
-    concrete = ta.weathered("Roof_Concrete", (0.72, 0.71, 0.68), streaks=0.5)
-    wall = ta.weathered("Apt_Wall_Main", (0.84, 0.82, 0.77), streaks=0.35)
+    floor = ta.weathered("Roof_Floor", (0.2, 0.3, 0.25), tiles=(1.2, 1.2, False), streaks=0.0)   # 绿色防水涂装
+    concrete = ta.weathered("Roof_Concrete", (0.62, 0.61, 0.58), streaks=0.55)
+    wall = ta.weathered("Apt_Wall_Main", (0.78, 0.74, 0.66), streaks=0.3)
     rf.box((0, 0, R / 2), (2 * RX + 0.6, 2 * RY + 0.6, R), wall)              # 楼本身
     rf.box((0, 0, R + 0.05), (2 * RX, 2 * RY, 0.1), floor)
     for s in (-1, 1):                                                        # 女儿墙
@@ -91,20 +115,27 @@ def build(mode):
 
     # 积水：深色、很光滑的薄片（倒映天空和栏杆）。雨天更多更大
     pd = MB("Puddles")
-    pm = ta.plain("Puddle", (0.05, 0.06, 0.08), 0.02, 0.0)
+    pm = ta.plain("Puddle", (0.04, 0.05, 0.07), 0.03, 0.0)
+    ta.set_in(pm.node_tree.nodes.get("Principled BSDF"), ("Specular IOR Level", "Specular"), 1.0)
     prng = random.Random(SEED + 7)
     n_p = 10 if wet < 0.5 else 22
     for k in range(n_p):
         x = prng.uniform(-RX + 1.5, RX - 1.5)
         y = prng.uniform(-6.0, RY - 1.2)
         rx, ry = prng.uniform(0.8, 2.6) * (1.4 if wet > 0.5 else 1.0), prng.uniform(0.4, 1.4)
-        pd.sphere((x, y, R + 0.1), 1.0, pm, seg=18, rings=3, scale=(rx, ry, 0.012))
-    pd_ob = pd.build(C_ROOF, smooth=True)
+        o = pd.mark()
+        nv = 22
+        for i in range(nv):                      # 不规则的水洼轮廓（逆时针，法线朝上）
+            a = 2 * math.pi * i / nv
+            rr = 1.0 + 0.18 * math.sin(3 * a + k) + 0.1 * math.sin(5 * a + 2 * k)
+            pd.v.append((x + math.cos(a) * rx * rr, y + math.sin(a) * ry * rr, R + 0.104))
+        pd.f.append(tuple(o + i for i in range(nv))); pd.fm.append(pd._mi(pm))
+    pd_ob = pd.build(C_ROOF)
     pd_ob.pass_index = 2                     # 不描边、不糊（倒影要清楚）
 
     # ================= 楼梯间（塔屋）+ 水箱 =================
     tw = MB("Tower_Room")
-    tx0, tx1, ty0, ty1 = -RX + 0.3, -RX + 6.3, -3.0, 2.5
+    tx0, tx1, ty0, ty1 = -9.0, -3.2, -1.0, 4.5
     th = 3.2
     tcx, tcy = (tx0 + tx1) / 2, (ty0 + ty1) / 2
     tw.box((tcx, tcy, R + th / 2), (tx1 - tx0, ty1 - ty0, th), wall)
@@ -146,28 +177,36 @@ def build(mode):
     green = tp.mat("Fence_Green", (0.25, 0.42, 0.34), 0.55, 0.3)
     fence(dt, (-RX + 0.1, RY - 0.1, R + 0.8), (RX - 0.1, RY - 0.1, R + 0.8), green, h=2.0)
     fence(dt, (RX - 0.1, -RY + 0.1, R + 0.8), (RX - 0.1, RY - 0.1, R + 0.8), green, h=2.0)
-    fence(dt, (-RX + 0.1, ty1 + 0.4, R + 0.8), (-RX + 0.1, RY - 0.1, R + 0.8), green, h=2.0)
+    fence(dt, (-RX + 0.1, -RY + 0.1, R + 0.8), (-RX + 0.1, RY - 0.1, R + 0.8), green, h=2.0)
     # 空调外机一排 + 冷媒管
     ac = tp.mat("AC_Unit_P", (0.82, 0.82, 0.78), 0.45)
     dark = tp.mat("Dark_Metal", (0.12, 0.12, 0.13), 0.4, 0.6)
     pipe = tp.mat("Pipe_Cream", (0.85, 0.82, 0.7), 0.5)
     for k in range(6):
-        x = RX - 1.2
-        y = -6.0 + k * 1.25
+        x = 5.8
+        y = -2.5 + k * 1.25
         dt.box((x, y, R + 0.45), (0.75, 1.0, 0.7), ac)
         dt.cyl((x - 0.39, y, R + 0.45), 0.25, 0.01, dark, seg=14, axis="X")
         dt.box((x, y, R + 0.12), (0.9, 1.1, 0.06), concrete)                              # 底座
-    dt.tube((RX - 1.0, -6.5, R + 0.95), (RX - 1.0, 1.0, R + 0.95), 0.07, 0.07, pipe, seg=8)
-    dt.tube((RX - 1.0, 1.0, R + 0.95), (RX - 0.4, 1.0, R + 0.95), 0.07, 0.07, pipe, seg=8)
+    dt.tube((6.0, -3.0, R + 0.95), (6.0, 4.6, R + 0.95), 0.07, 0.07, pipe, seg=8)
+    dt.tube((6.0, 4.6, R + 0.95), (RX - 0.4, 4.6, R + 0.95), 0.07, 0.07, pipe, seg=8)
+    dt.tube((6.0, -3.0, R + 0.95), (6.0, -3.0, R + 0.2), 0.07, 0.07, pipe, seg=8)
+    # 卫星天线
+    dish = tp.mat("Dish_White", (0.92, 0.92, 0.9), 0.4)
+    dt.cyl((7.2, 5.6, R + 0.1), 0.04, 0.9, steel, seg=6)
+    o = dt.mark()
+    dt.sphere((0, 0, 0), 0.45, dish, seg=14, rings=6, scale=(1, 0.25, 1))
+    dt.transform(o, Matrix.Translation((7.2, 5.5, R + 1.15)) @ Matrix.Rotation(math.radians(30), 4, "X") @
+                 Matrix.Rotation(math.radians(-35), 4, "Z"))
     # 地上的管子（架在小支座上，跑过屋顶）
-    for y in (-2.0, -1.7):
+    for y in (-0.6, -0.3):
         dt.tube((tx1 + 0.2, y, R + 0.35), (RX - 2.0, y, R + 0.35), 0.06, 0.06, tp.mat("Pipe_Grey", (0.6, 0.62, 0.6), 0.5), seg=8)
     x = tx1 + 0.6
     while x < RX - 2.0:
-        dt.box((x, -1.85, R + 0.2), (0.12, 0.6, 0.2), concrete)
+        dt.box((x, -0.45, R + 0.2), (0.12, 0.6, 0.2), concrete)
         x += 2.0
     # 晾衣杆 + 床单（被风吹得微微鼓起来）
-    lx0, lx1, ly = -3.0, 3.5, 4.5
+    lx0, lx1, ly = -1.5, 5.0, 5.5
     for x in (lx0, lx1):
         dt.cyl((x, ly, R + 0.1), 0.035, 1.9, steel, seg=8)
         dt.box((x, ly, R + 0.15), (0.4, 0.4, 0.1), concrete)
@@ -177,16 +216,18 @@ def build(mode):
     srng = random.Random(SEED + 17)
     for k, c in enumerate(sheet_cols):
         w = srng.uniform(1.1, 1.5)
-        m = tp.mat(f"Sheet_{k}", c, 0.8)
-        n = 8
+        m = sheet_mat(f"Sheet_{k}", c)
+        n = 10
         o = dt.mark()
-        for i in range(n + 1):                                   # 鼓起来的布：一片曲面
+        drop = [srng.uniform(1.15, 1.35) for _ in range(n + 1)]
+        ph = srng.uniform(0, 6)
+        for i in range(n + 1):                                   # 被风吹鼓的布：一片有皱褶的曲面
             u = i / n
-            bulge = math.sin(u * math.pi) * 0.18
+            bulge = math.sin(u * math.pi) * 0.22 + 0.05 * math.sin(u * 13 + ph)
             for j in range(5):
                 v = j / 4
-                dt.v.append((x + u * w, ly + bulge * (0.3 + v) + v * 0.12, R + 1.85 - v * srng.uniform(1.1, 1.3)
-                             if j else R + 1.85))
+                dt.v.append((x + u * w + 0.06 * v * math.sin(ph + u * 4), ly + bulge * (0.3 + v) + v * 0.18,
+                             R + 1.85 - v * drop[i]))
         mi = dt._mi(m)
         for i in range(n):
             for j in range(4):
@@ -253,15 +294,15 @@ def build(mode):
     shot.precip(P, (-8, 10), (-6.0, 30.0), zr=(R, R + 12))
 
     # ================= 太阳、天空、相机 =================
-    # 白天：太阳在右前方高处（栏杆的影子斜斜地落在屋顶上，积水反光）
+    # 白天：太阳在左后方（顺光：栏杆、床单被照亮，前方的天空是很深的蓝，积水倒映蓝天）
     # 黄昏：太阳在正前方低处，城市逆光，栏杆和床单的长影子一直拖到镜头前
-    az = {"DUSK": -8.0, "MORNING": 30.0}.get(mode, 35.0)
-    elev = {"DUSK": 6.0, "MORNING": 12.0, "DAY": 48.0}.get(mode)
+    az = {"DUSK": -8.0, "MORNING": 30.0}.get(mode, -135.0)
+    elev = {"DUSK": 6.0, "MORNING": 12.0, "DAY": 42.0}.get(mode)
     shot.sun_and_sky(P, mode, az=az, elev=elev)
     shot.mist(40.0, 2200.0)
     if LT > 0.5:
         shot.point_light("DoorLamp", (tx1 + 0.4, ty0 + 2.3, R + 2.0), 30 * LT, (1.0, 0.82, 0.6), radius=0.15)
-    shot.camera(CAM, (-4.0, 60.0, R + 9.0), lens=22.0)
+    shot.camera(CAM, (-9.0, 60.0, R + 10.0), lens=22.0)
 
 
 if __name__ == "__main__":
