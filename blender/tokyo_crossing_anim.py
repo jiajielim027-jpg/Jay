@@ -97,15 +97,37 @@ def animate(mode, n):
         es = b.inputs["Emission Strength"]
         for f in range(1, n + BLINK + 1, BLINK):
             on = ((f - 1) // BLINK + k) % 2 == 0
-            key_value(es, f, 25.0 if on else 0.0)
+            key_value(es, f, 70.0 if on else 0.0)
         set_interp(m.node_tree, "CONSTANT")
+    # 每个灯前面放一盏小红灯，A/B 两组交替：路面、墙、遮断杆上会有一闪一闪的红光
     LT = P["lights"]
     for ob in [o for o in bpy.data.objects if o.name.startswith("SignalGlow")]:
-        for f in range(1, n + BLINK + 1, BLINK):
-            on = ((f - 1) // BLINK) % 2 == 0
-            ob.data.energy = (6 + 40 * LT) if on else 0.0
-            ob.data.keyframe_insert("energy", frame=f)
-        set_interp(ob.data, "CONSTANT")
+        bpy.data.objects.remove(ob, do_unlink=True)
+    RH, (T0, T1) = tc.ROAD_HALF, tc.TRACK_Y
+    # (警报机位置, 朝向, 左灯是不是 A 组) —— 和 tokyo_crossing.py 里的 crossing_signal 一致
+    sigs = (((-RH - 0.6, T0 - 2.3), (0, -1, 0), True), ((RH + 0.6, T0 - 2.3), (0, -1, 0), True),
+            ((RH + 0.6, T1 + 2.3), (0, 1, 0), False))
+    coll = ta.get_collection("07_Light")
+    for (bx, by), fc, left_a in sigs:
+        f_ = Vector(fc)
+        sv = Vector((0, 0, 1)).cross(f_).normalized()
+        for s_ in (-1, 1):
+            grp = 0 if (s_ == -1) == left_a else 1
+            c = Vector((bx, by, 2.55)) + sv * (0.45 * s_) + f_ * 0.45
+            ld = bpy.data.lights.new("LampGlow", "POINT")
+            ld.color, ld.shadow_soft_size = (1.0, 0.12, 0.05), 0.12
+            lo = bpy.data.objects.new("LampGlow", ld)
+            lo.location = c
+            try:
+                lo.visible_glossy = False
+            except AttributeError:
+                pass
+            coll.objects.link(lo)
+            for f in range(1, n + BLINK + 1, BLINK):
+                on = ((f - 1) // BLINK + grp) % 2 == 0
+                ld.energy = (12 + 50 * LT) if on else 0.0
+                ld.keyframe_insert("energy", frame=f)
+            set_interp(ld, "CONSTANT")
 
     # ---------- 云 ----------
     w = sc.world
