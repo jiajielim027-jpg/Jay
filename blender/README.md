@@ -7,9 +7,16 @@
 |---|---|
 | `tokyo_alley.py` | 东京小巷（第一个镜头），6 种时间和天气 |
 | `tokyo_crossing.py` | 住宅区的平交道（踏切）和开过的电车（经典镜头，原创构图） |
-| `tokyo_props.py` | **东京物件库**：植物、住宅、电线杆、踏切、电车、自行车、告示板…… 两个场景共用 |
+| `tokyo_shrine.py` | 神社长石阶：鸟居、杉树、石灯笼，左边看得到一片屋顶和远处的城市 |
+| `tokyo_overpass.py` | 人行天桥上看新宿方向：八车道、银杏行道树、路牌、高楼群 |
+| `tokyo_rooftop.py` | 天台：水塔、绿色防水地面、水洼、栏杆、晒的床单，天空占大半个画面 |
+| `tokyo_riverbank.py` | 黄昏河堤：河、芒草、铁桥和开过的电车、棒球场的挡网、高压电塔 |
+| `tokyo_rain_park.py` | 雨天庭园：池塘、东屋（亭子）、飞石、石灯笼、杜鹃花，雨天水面有涟漪 |
+| `tokyo_crossing_anim.py` | 平交道动画：电车开过、警报灯交替闪、云在飘、雨往下落、镜头慢慢推 |
+| `tokyo_shot.py` | 新镜头共用的小工具（太阳和天空、相机、雾、远处城市和天际线、命令行参数） |
+| `tokyo_props.py` | **东京物件库**：植物、住宅、电线杆、踏切、电车、鸟居、石灯笼、办公楼、公交车、铁桥、电塔…… 所有场景共用 |
 
-三个文件要放在**同一个文件夹**。
+所有文件要放在**同一个文件夹**。
 
 ## 小巷：6 种时间和天气
 
@@ -25,6 +32,27 @@
 |---|---|
 | ![](previews/crossing_day.jpg) | ![](previews/crossing_dusk.jpg) |
 
+## 新的经典镜头（原创构图）
+
+| 镜头 | 白天 `--day` | 黄昏 `--dusk` |
+|---|---|---|
+| 神社长石阶 | ![](previews/shrine_day.jpg) | ![](previews/shrine_dusk.jpg) |
+| 天桥看新宿 | ![](previews/overpass_day.jpg) | ![](previews/overpass_dusk.jpg) |
+| 天台 | ![](previews/rooftop_day.jpg) | ![](previews/rooftop_dusk.jpg) |
+| 黄昏河堤 | ![](previews/riverbank_day.jpg) | ![](previews/riverbank_dusk.jpg) |
+| 雨天庭园（还有 `--rain`） | ![](previews/rainpark_day.jpg) | ![](previews/rainpark_dusk.jpg) |
+
+![雨天庭园 --rain](previews/rainpark_rain.jpg)
+
+## 动画
+
+`tokyo_crossing_anim.py`：在平交道场景上加关键帧，渲染成一串 PNG，再用 ffmpeg 合成 mp4。
+
+```bash
+blender -b -P tokyo_crossing_anim.py -- --dusk --frames 72 --res 480x270 --samples 12 --render out_dir
+blender -b -P tokyo_crossing_anim.py -- --rain --still 40 --render f40.png   # 只渲染一帧看看
+```
+
 ## 使用方法
 
 1. 安装 [Blender](https://www.blender.org/)（4.2 或以上，5.x 也可以）
@@ -39,6 +67,7 @@ blender -b -P tokyo_alley.py -- --render day.png             # 白天
 blender -b -P tokyo_alley.py -- --rain --render rain.png     # 雨天（--dusk --morning --night --snow）
 blender -b -P tokyo_crossing.py -- --dusk --render cross.png # 平交道
 blender -b -P tokyo_alley.py -- --preview --render p.png     # 快速预览（960x540，24 采样）
+blender -b -P tokyo_shrine.py -- --dusk --preview --render s.png   # 新镜头都一样（--res 1920x1080 --samples 64 也可以）
 ```
 
 ## 参数（`tokyo_alley.py` 最上面）
@@ -88,6 +117,6 @@ blender -b -P tokyo_alley.py -- --preview --render p.png     # 快速预览（96
 
 ## 下一步
 
-- 更多经典镜头：神社长楼梯、天桥看新宿、天台、黄昏河堤
-- 动画：镜头移动、云飘、电车开过、雨滴
+- 动画做长、做高清，其他镜头也加动画（河堤的电车、天台的床单、庭园的雨）
+- 用 PLATEAU 东京 3D 城市数据做真实街道
 - 手绘加工（paint-over）：渲染后在 Krita 里画云、光束、边缘高光

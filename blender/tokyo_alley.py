@@ -481,9 +481,12 @@ def build_sky(sun_dir, mode):
     zc = M("MAXIMUM", Z, 0.035)
     px, py = M("DIVIDE", X, zc), M("DIVIDE", Y, zc)
 
+    drift = n.new("ShaderNodeValue"); drift.name = "CloudDrift"     # 动画用：云往 +X 飘（静帧是 0）
+    drift.outputs[0].default_value = 0.0
+
     def density(ox, oy):
         c = n.new("ShaderNodeCombineXYZ")
-        l.new(M("ADD", px, ox), c.inputs["X"]); l.new(M("ADD", py, oy), c.inputs["Y"])
+        l.new(M("ADD", M("ADD", px, ox), drift.outputs[0]), c.inputs["X"]); l.new(M("ADD", py, oy), c.inputs["Y"])
         c.inputs["Z"].default_value = 1.3
         nz = n.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 0.22
         nz.inputs["Detail"].default_value = 7
@@ -502,7 +505,7 @@ def build_sky(sun_dir, mode):
 
     # 地平线耸起的大积云
     cc = n.new("ShaderNodeCombineXYZ")
-    l.new(M("MULTIPLY", M("ARCTAN2", X, Y), 2.2), cc.inputs["X"])
+    l.new(M("ADD", M("MULTIPLY", M("ARCTAN2", X, Y), 2.2), M("MULTIPLY", drift.outputs[0], 0.15)), cc.inputs["X"])
     cc.inputs["Y"].default_value = 3.1
     cc.inputs["Z"].default_value = 7.7
     tn = n.new("ShaderNodeTexNoise"); tn.inputs["Scale"].default_value = 1.2

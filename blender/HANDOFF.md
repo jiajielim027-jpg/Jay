@@ -26,16 +26,28 @@
 - 预览图在 `blender/previews/`（alley_*.jpg、crossing_*.jpg）
 - `blender/dev/props_test.py`：物件库测试场景
 
+### 第四次会话（2026-12-13）做完的（§8 的 0~3 项）
+- 凸面镜 `tp.convex_mirror()`（橘色粗框 + 浅球冠镜面 + 遮檐），小巷和平交道都换了
+- 夜晚招牌字：文字自发光降低，合成器里 Glow 之后把 pass_index 2 的原像素混回来（字不再糊）
+- 平交道左上的松树改成「見越しの松」：`tp.tree(..., lean=...)`，叶团跟着倾斜的树干走
+- 新镜头脚本（每个都有 DAY + DUSK，庭园还有 RAIN；预览在 `previews/`）：
+  `tokyo_shrine.py`、`tokyo_overpass.py`、`tokyo_rooftop.py`、`tokyo_riverbank.py`、`tokyo_rain_park.py`
+- 共用工具 `tokyo_shot.py`：`begin / sun_and_sky / mist / camera / finish_foliage / precip / scatter_city / skyline / main`
+- 物件库新增：`torii / shimenawa / stone_lantern / cedar / simple_house / apartment / office / bus / truck /
+  truss_span / pylon / backstop / bent_beam / convex_mirror`；`tree()` 多了 `lean`、`colors` 参数
+- 动画 `tokyo_crossing_anim.py`：电车（Train 物体 location.x 关键帧）、警报灯（两种灯材质的 Emission Strength
+  交替关键帧，CONSTANT 插值）、云（天空节点树里的 `CloudDrift` Value 节点，静帧是 0）、
+  雨（整块雨丝网格沿倾斜方向往下移，雨丝高度范围加长；水花 4 组轮流 hide_render）、镜头推近。
+  固定 `cycles.seed`，Kuwahara 才不会每帧闪
+- 用户反馈过：神社鸟居旁边的杉树「为什么会在空中」——平台外面没有地面，树要放在地面范围里（已修）
+
 ### 描边改了（重要）
 Freestyle 碰到几百万片叶子会卡死（10 分钟以上、吃 13GB 内存）。现在默认 `LINE_MODE = "COMPOSITE"`：
 合成器里对 Normal pass 和 log(Depth) 做 Sobel → 阈值 → 收细 1 像素；`pass_index = 1` 的物体（植物、文字、雨雪）不描边。
 预览从 3.5 分钟变成 45 秒。Blender 5.x 的 Object Index 输出叫 `"Object Index"`（4.x 叫 `IndexOB`）。
 
 ### Git
-- 分支 `claude/nice-brahmagupta-4fhqcw`，commit 都在本地，**还是推不上去（403）**
-- 用户需要在 https://claude.ai/connect-github 重新连接 GitHub，或安装 https://github.com/apps/claude/installations/select_target 。
-  修好后执行 `git push -u origin claude/nice-brahmagupta-4fhqcw`
-- ⚠️ 容器被回收的话，未推送的 commit 会丢失
+- 分支 `claude/nice-brahmagupta-4fhqcw`，第四次会话起已经可以推送（403 已解决），每做完一项就 commit + push
 
 ## 3. 渲染环境（云端容器，没有 GPU）
 - 用 pip 的 `bpy` 5.3.1 模块（Python 3.13），venv 在 `/tmp/claude-0/s/657118311443/scratchpad/venv`
@@ -51,6 +63,10 @@ Freestyle 碰到几百万片叶子会卡死（10 分钟以上、吃 13GB 内存�
   ```
 - 只能用 Cycles CPU。EEVEE 和 Grease Pencil Line Art 在这里不能渲染
 - 时间：预览（960x540, 24 采样）约 45~60 秒；HD（1600x900, 48 采样）约 4~5 分钟
+- **任何镜头脚本**都可以用 `blender/dev/render_shot.py`：
+  `venv/bin/python blender/dev/render_shot.py tokyo_shrine out.png --dusk --preview`（或 `--res 640x360 --samples 12` 快速测试，约 10~35 秒）
+- 动画：`venv/bin/python blender/dev/render_shot.py tokyo_crossing_anim out_dir --dusk --frames 72`
+  （480x270、12 采样，每帧约 18 秒，72 帧约 20 分钟；`--still N` 只渲一帧）。ffmpeg 在 `/usr/bin/ffmpeg`
 - HD 平交道：`blender/dev/` 里没有，用 `import tokyo_crossing as tc; tc.build(mode); tc.ta.setup_render("CYCLES", mode)` 再改分辨率
 - 在用户自己的电脑上：直接用 Blender 打开脚本 Run Script，或 `blender -b -P tokyo_alley.py -- --rain --render out.png`
 
@@ -63,6 +79,13 @@ Freestyle 碰到几百万片叶子会卡死（10 分钟以上、吃 13GB 内存�
 - 远处竖招牌的字会被 Kuwahara 糊掉（已知问题）
 - 加新物件时：植物放进 Foliage（会自动不描边），其他小东西要不要描边看 `pass_index`；
   新的随机物件请用独立的 `random.Random`，不要用全局 `random`，否则整条街会变
+- **pass_index 约定**：0 普通；1 植物/雨雪（不描边）；2 文字、水面、水洼、镜面（不描边、不过 Kuwahara，Glow 后混回原像素）
+- 合成器的 Sun Beams 用 `P["beams"]` 当**阈值**：数字越大光束越少。单个镜头要改：`ta.PRESETS[mode] = dict(ta.PRESETS[mode], beams=...)`
+- `tp.mat(name, ...)` 同名材质已存在时直接返回旧的（改颜色要换名字）
+- 同一个 rng、同样的参数 → 调用次数不变 → 后面的布局不变；新东西用新的 `random.Random`
+- 摆树和房子前先想「地面在哪」：平台、河堤、屋顶外面是空的（神社的杉树就是这样飘起来的）
+- 水洼用扁平的逆时针多边形（压扁的球体会变黑）；水面 roughness 0.02~0.05，太光滑会出一条刺眼的光柱
+- 调构图时用射线探针（从相机按屏幕 uv 打射线，打印打中的物体和材质），比肉眼猜快很多
 - Foliage 太多会慢：用 `set_lod`，或者只在相机看得到的范围里放（平交道的杂草就限制在 x ±45）
 
 ## 5. 用户给过的参考（已分析，结论在 README）
@@ -105,6 +128,7 @@ Freestyle 碰到几百万片叶子会卡死（10 分钟以上、吃 13GB 内存�
 
 ## 8. 路线图（第四次会话开始前，用户的最新决定）
 已完成：物件库加植物、6 种时间天气、平交道镜头、五个小问题。
+**第四次会话：0、1、2 全部做完，3 做了平交道动画（DUSK + RAIN 低分辨率 3 秒）。剩下：动画加长/高清、4 PLATEAU。**
 
 **用户说：下面全部都做。** 建议顺序（每做完一项就渲染预览发给用户，提交推送）：
 
