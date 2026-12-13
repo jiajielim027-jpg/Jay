@@ -26,11 +26,13 @@ from mathutils import Vector
 SEED = 7                    # 随机种子：换个数字就是另一条街
 ALLEY_LENGTH = 130.0        # 小巷长度（米）
 ROAD_HALF = 3.2             # 路宽一半（东京小巷大约 6 米宽）
-SUN_ELEVATION = 5.0         # 太阳高度（度），越低越"黄昏"
-SUN_STRENGTH = 4.0
+SUN_ELEVATION = 12.0        # 太阳高度（度），越低越"黄昏"
+SUN_STRENGTH = 9.0
 FOG_DENSITY = 0.0007        # 空气雾浓度（体积光 / 丁达尔效应）
 ENGINE = "EEVEE"            # "EEVEE"（快）或 "CYCLES"（真实）
 RES = (1920, 1080)
+PAINTERLY = True            # 画面"手绘感"：Kuwahara 滤镜（像水彩/厚涂）
+LINE_ART = True             # 动漫线稿：Freestyle 描边
 CYCLES_SAMPLES = 128
 
 random.seed(SEED)
@@ -552,7 +554,7 @@ def build():
                 cylinder("WaterTank", (cx + random.uniform(-2, 2), cy, h + 0.9), 0.9, 1.6, M_AC, C_PROP)
 
             kind = random.random()
-            if kind < 0.45:
+            if kind < 0.45 or cy < 8:   # 镜头最近处不放商铺，避免大块发光挡画面
                 # 住宅：阳台 + 栏杆 + 空调外机 + 晾衣服
                 floors = int(h // 3)
                 for f in range(1, floors):
@@ -599,6 +601,14 @@ def build():
 
     building_row(-1)
     building_row(1)
+
+    # 倒角：动漫背景里建筑边缘会有一条细细的高光，倒角让边缘接到光
+    for ob in list(C_BLD.objects) + list(C_PROP.objects):
+        if ob.type == "MESH" and ob.name.startswith(("Bld", "VSign", "Vending", "Balcony", "RoofParapet", "Awning", "AC")):
+            mod = ob.modifiers.new("Bevel", "BEVEL")
+            mod.width = 0.04 if not ob.name.startswith("Bld") else 0.08
+            mod.segments = 2
+            mod.limit_method = "ANGLE"
 
     # ---- 自动贩卖机（右侧近景）----
     vx = ROAD_HALF - 0.05
@@ -712,6 +722,13 @@ def build():
         box(f"MidBld_{i:02d}", (bx, by, bh / 2), (random.uniform(8, 18), random.uniform(8, 18), bh),
             M_FACADE, C_BG)
 
+    # 远景/中景不挡夕阳（动漫背景的光是"为画面服务"的，不必完全物理正确）
+    for ob in C_BG.objects:
+        try:
+            ob.visible_shadow = False
+        except AttributeError:
+            ob.cycles_visibility.shadow = False
+
     # ---- 体积雾（丁达尔光）----
     vol = box("Atmosphere", (0, 180, 60), (400, 420, 140), None, C_FX)
     vm, vn, vl = new_mat("Atmosphere_Volume")
@@ -726,7 +743,7 @@ def build():
 
     # ---- 太阳（逆光）----
     e = math.radians(SUN_ELEVATION)
-    az = math.radians(8)  # 稍微偏一点，让光从楼缝里斜射进来
+    az = math.radians(22)  # 从右前方斜射：左边墙面上半部被夕阳照亮，下半部是蓝色阴影
     sun_dir = Vector((math.sin(az) * math.cos(e), math.cos(az) * math.cos(e), math.sin(e)))
     sd = bpy.data.lights.new("Sun", "SUN")
     sd.energy = SUN_STRENGTH
@@ -796,7 +813,32 @@ def setup_render(engine):
         vs.view_transform = "Filmic"
     vs.exposure = -0.2
 
+    if LINE_ART:
+        setup_line_art(sc)
     setup_compositor(sc)
+
+
+def setup_line_art(sc):
+    """Freestyle 描边：细的深蓝紫线条，不用纯黑，比较像动画背景。"""
+    try:
+        sc.render.use_freestyle = True
+        sc.render.line_thickness_mode = "RELATIVE"
+        sc.render.line_thickness = 0.8
+        vl = bpy.context.view_layer
+        vl.use_freestyle = True
+        fs = vl.freestyle_settings
+        ls = fs.linesets[0] if fs.linesets else fs.linesets.new("Lines")
+        ls.select_by_visibility = True
+        ls.select_silhouette = True
+        ls.select_border = True
+        ls.select_crease = True
+        fs.crease_angle = math.radians(120)
+        lst = ls.linestyle
+        lst.color = (0.12, 0.08, 0.16)
+        lst.thickness = 1.2
+        lst.alpha = 0.75
+    except Exception as ex:
+        print("[tokyo_dusk_alley] line art skipped:", ex)
 
 
 def setup_compositor(sc):
@@ -847,7 +889,23 @@ def setup_compositor(sc):
                     s.default_value = (*vals[s.name], 1)
         else:
             cb.lift, cb.gamma, cb.gain = lift, gamma, gain
-        links.new(glare.outputs[0], sock(cb.inputs, "Image"))
+        last = glare.outputs[0]
+        if PAINTERLY:
+            # Kuwahara（各向异性）= 把写实渲染变成手绘笔触感
+            kw = nodes.new("CompositorNodeKuwahara")
+            size = max(3.0, sc.render.resolution_x / 260.0)
+            if "Type" in kw.inputs:
+                kw.inputs["Type"].default_value = "Anisotropic"
+                set_in(kw, "Size", size)
+                set_in(kw, "Sharpness", 0.8)
+                set_in(kw, "Eccentricity", 0.9)
+            else:
+                kw.variation = "ANISOTROPIC"
+                kw.size = int(size)
+                kw.sharpness, kw.eccentricity = 0.8, 0.9
+            links.new(last, kw.inputs["Image"])
+            last = kw.outputs[0]
+        links.new(last, sock(cb.inputs, "Image"))
 
         hs = nodes.new("CompositorNodeHueSat")
         set_in(hs, "Saturation", 1.15)

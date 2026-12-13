@@ -36,6 +36,8 @@ blender -b -P tokyo_dusk_alley.py -- --use-cycles --render out.png # Cycles
 - `SUN_ELEVATION`：太阳高度，越低越黄昏
 - `FOG_DENSITY`：空气雾浓度
 - `ENGINE`：`"EEVEE"` 比较快，`"CYCLES"` 比较真实
+- `PAINTERLY`：Kuwahara 滤镜，让画面有手绘笔触感
+- `LINE_ART`：Freestyle 动漫描边
 
 ## 下一步可以加的细节
 
