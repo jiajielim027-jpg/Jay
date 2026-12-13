@@ -287,6 +287,7 @@ class Foliage:
         self.rng = rng or random.Random(0)
         self.v, self.f, self.n, self.c = [], [], [], []
         self.cam, self.near = None, 8.0
+        self.snow = 0.0          # 0~1：叶团朝上的部分盖上白雪
 
     def set_lod(self, cam_pos, near=8.0):
         """离相机越远叶子越大、越少（看不出来，但快很多）。"""
@@ -362,6 +363,11 @@ class Foliage:
             k = (1.0 - shade) + shade * min(1.0, max(0.0, t))
             col = _jitter(color, rng)
             col = (col[0] * k, col[1] * k, col[2] * k, 1.0)
+            if self.snow > 0 and d.z > 0.35:              # 积雪：叶团上面变白
+                a = min(1.0, (d.z - 0.35) * 2.5) * self.snow
+                if int(abs(p.x * 1000 + p.y * 7919 + p.z * 104729)) % 100 < 85:   # 不用 rng，雪天和别的天气是同一条街
+                    col = (col[0] + (0.9 - col[0]) * a, col[1] + (0.92 - col[1]) * a,
+                           col[2] + (0.96 - col[2]) * a, 1.0)
             s = leaf * rng.uniform(0.75, 1.25)
             self._poly(LEAF_SHAPE, p, u, w, s, col, nrm)
         if flowers > 0:
@@ -638,7 +644,7 @@ def tree(mb, fol, base, rng, height=6.0, crown=2.6, kind="zelkova", detail=1.0):
         "zelkova": ("leaf", "fresh"), "round": ("deep", "blue"), "pine": ("deep", "blue"),
         "sakura": ("sakura", "sakura_w"), "ginkgo": ("ginkgo", "yellow"),
     }[kind]
-    trunk_h = height * (0.45 if kind != "pine" else 0.55)
+    trunk_h = height * (0.45 if kind != "pine" else 0.9)       # 松：树干一直长到顶，叶团挂在横枝上
     lean = Vector((rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), 1)).normalized()
     top = base + lean * trunk_h
     r0 = 0.12 + height * 0.025
@@ -649,7 +655,7 @@ def tree(mb, fol, base, rng, height=6.0, crown=2.6, kind="zelkova", detail=1.0):
     for i in range(n_mass):
         a = 2 * math.pi * i / n_mass + rng.uniform(-0.4, 0.4)
         if kind == "pine":
-            hz = trunk_h * 0.6 + (height - trunk_h * 0.6) * i / n_mass
+            hz = height * 0.4 + height * 0.55 * i / max(1, n_mass - 1)
             out = crown * rng.uniform(0.5, 1.0)
             mc = base + Vector((math.cos(a) * out, math.sin(a) * out, hz))
             mr = crown * 0.45
@@ -660,8 +666,15 @@ def tree(mb, fol, base, rng, height=6.0, crown=2.6, kind="zelkova", detail=1.0):
             mc = top + Vector((math.cos(a) * spread, math.sin(a) * spread, up * 0.6))
             mr = crown * rng.uniform(0.5, 0.7)
             aniso = (1.0, 1.0, 0.75 if kind != "ginkgo" else 1.3)
-        branch_end = mc - Z * mr * 0.3
-        mb.tube(top if kind != "pine" else base + lean * (mc.z - base.z) * 0.9, branch_end, r0 * 0.55, r0 * 0.2, bark, seg=7)
+        if kind == "pine":                  # 横枝从树干上同样高度的地方伸出去，接到叶团底下
+            t = min(trunk_h, (mc.z - base.z - mr * 0.1) / max(lean.z, 0.5))
+            start = base + lean * t
+            end = mc - Z * mr * 0.15
+            mb.tube(start, start.lerp(end, 0.5) + Z * 0.15, r0 * 0.45, r0 * 0.3, bark, seg=6)
+            mb.tube(start.lerp(end, 0.5) + Z * 0.15, end, r0 * 0.3, r0 * 0.15, bark, seg=6)
+        else:
+            branch_end = mc - Z * mr * 0.3
+            mb.tube(top, branch_end, r0 * 0.55, r0 * 0.2, bark, seg=7)
         masses.append((mc, mr, aniso))
     if kind != "pine":
         masses.append((top + Z * (height - trunk_h) * 0.75, crown * 0.75, (1, 1, 0.8)))

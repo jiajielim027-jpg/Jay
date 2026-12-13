@@ -64,11 +64,15 @@ def build(mode):
     C_FX = ta.get_collection("07_Light")
     C_FOL = ta.get_collection("08_Foliage")
 
-    fol = tp.Foliage("Foliage", rng)
-    fol_far = tp.Foliage("Foliage_Far", rng)
+    # 叶子用自己的随机数：叶子数量会随距离变化，跟街道布局共用的话，改一点植物整条街都会变
+    frng = random.Random(SEED * 7919 + 11)
+    fol = tp.Foliage("Foliage", frng)
+    fol_far = tp.Foliage("Foliage_Far", frng)
     CAM = Vector((0.9, 9.0, 1.35))
     fol.set_lod(CAM, 7.0)
     fol_far.set_lod(CAM, 7.0)
+    if P.get("precip") == "snow":
+        fol.snow = fol_far.snow = 0.8
     RH = ROAD_HALF
     T0, T1 = TRACK_Y
     night = P.get("night", False)
@@ -153,11 +157,18 @@ def build(mode):
                 tp.block_wall(hs, (wx, ya, 0), (wx, yb, 0), rng.uniform(1.1, 1.5), rng, material=rng.choice(blks))
         floors = 3 if rng.random() < 0.25 else 2
         hw, hd, hh = tp.house(hs, (wx + side * setback, (y0 + y1) / 2, 0), f, rng, w=w - 1.0, floors=floors)
-        if rng.random() < 0.8:                          # 院子里的树，从墙后面探出来
+        hero = y0 <= CAM.y + 6.0 <= y1                  # 镜头前的那块地：一定有树（设计过的前景，不靠随机）
+        if rng.random() < 0.8 or hero:                  # 院子里的树，从墙后面探出来
             ty = rng.uniform(y0 + 1.0, y1 - 1.0)
-            tp.tree(hs, fol, (wx + side * rng.uniform(1.0, setback - 0.8), ty, 0), rng,
-                    height=rng.uniform(4.0, 7.5), crown=rng.uniform(1.4, 2.4),
-                    kind=rng.choice(("zelkova", "round", "round", "pine", "sakura" if rng.random() < 0.3 else "zelkova")))
+            tx = rng.uniform(1.0, setback - 0.8)
+            th, tcr = rng.uniform(4.0, 7.5), rng.uniform(1.4, 2.4)
+            kind = rng.choice(("zelkova", "round", "round", "pine", "sakura" if rng.random() < 0.3 else "zelkova"))
+            if hero:
+                # 离镜头近一点、大一点；右边的树不能挡住远处的警报机
+                ty = min(y1 - 1.0, max(y0 + 1.0, CAM.y + 5.0))
+                th, tcr = max(th, 6.5), max(tcr, 2.3)
+                kind = "pine" if side < 0 else "zelkova"
+            tp.tree(hs, fol, (wx + side * tx, ty, 0), rng, height=th, crown=tcr, kind=kind)
         if rng.random() < 0.5:
             tp.hedge(fol, (wx + side * 0.5, y0 + 0.3, 0), (wx + side * 0.5, gate - 0.2, 0), 1.4, 0.7, rng)
         if rng.random() < 0.6:                          # 大门边的盆栽
@@ -251,7 +262,8 @@ def build(mode):
     my = T0 - 13.0
     st.cyl((RH - 0.25, my, 0), 0.04, 3.1, sg, seg=8)
     st.cyl((RH - 0.3, my, 2.8), 0.4, 0.06, sg, seg=24, axis="Y")
-    st.cyl((RH - 0.3, my - 0.03, 2.8), 0.36, 0.04, tp.mat("Mirror", (0.9, 0.9, 0.9), 0.02, 1.0), seg=24, axis="Y")
+    st.sphere((RH - 0.3, my + 0.01, 2.8), 0.37, tp.mat("Mirror", (0.85, 0.87, 0.9), 0.03, 1.0), seg=20, rings=10,
+              scale=(1, 0.16, 1))                     # 凸面镜：鼓起来才会照到整条街
     st.build(ta.get_collection("04_Details"), bevel=0.01)
 
     for ob in (fol.build(C_FOL), fol_far.build(C_FOL)):

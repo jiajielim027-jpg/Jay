@@ -570,12 +570,26 @@ def precip_particles(pr, precip, rng, xr, yr, zr=(0.0, 14.0), scale=1.0):
             pr.cyl((rng.uniform(*xr), rng.uniform(yr[0] + 1.5, yr[0] + 28), 0.005), rng.uniform(0.03, 0.08), 0.004,
                    sp_m, seg=10)
     else:
-        fm = emissive("Snow_Flake", (0.95, 0.97, 1.0), 1.2)
+        # 雪花：圆的（方块会被 Kuwahara 放大成小方格），半透明，离镜头太近的不放
+        fm = new_mat("Snow_Flake")[0]
+        nt = fm.node_tree; nn, ll = nt.nodes, nt.links
+        for x_ in list(nn):
+            nn.remove(x_)
+        o_ = nn.new("ShaderNodeOutputMaterial")
+        tr_ = nn.new("ShaderNodeBsdfTransparent")
+        em_ = nn.new("ShaderNodeEmission"); em_.inputs["Strength"].default_value = 1.1
+        em_.inputs["Color"].default_value = (0.95, 0.97, 1.0, 1)
+        lw_ = nn.new("ShaderNodeLayerWeight"); lw_.inputs["Blend"].default_value = 0.6
+        mx_ = nn.new("ShaderNodeMixShader")            # 边缘透明 → 看起来是软软的圆点
+        ll.new(lw_.outputs["Facing"], mx_.inputs[0])
+        ll.new(em_.outputs[0], mx_.inputs[1]); ll.new(tr_.outputs[0], mx_.inputs[2])
+        ll.new(mx_.outputs[0], o_.inputs["Surface"])
         y0 = yr[0]
         for _ in range(int(4500 * scale)):
-            yy = rng.uniform(*yr)
-            sz = rng.uniform(0.018, 0.04) * (1 + max(0.0, yy - y0) / 45)
-            pr.box((rng.uniform(*xr), yy, rng.uniform(zr[0], min(zr[1], 12.0))), (sz, sz, sz), fm)
+            yy = rng.uniform(y0 + 2.5, yr[1])
+            d = yy - y0
+            sz = rng.uniform(0.008, 0.018) * (1 + d / 18)
+            pr.sphere((rng.uniform(*xr), yy, rng.uniform(zr[0], min(zr[1], 12.0))), sz, fm, seg=6, rings=4)
 
 
 # ---------------------------------------------------------------------------
@@ -595,7 +609,7 @@ def text(coll, body, loc, rot, size, mat, extrude=0.01):
     cu.materials.append(mat)
     ob = bpy.data.objects.new("Txt_" + body.replace("\n", "")[:6], cu)
     ob.location, ob.rotation_euler = loc, rot
-    ob.pass_index = 1                  # 文字不描边（发光字加黑边很难看）
+    ob.pass_index = 2                  # 文字：不描边、不经过 Kuwahara（不然远处的字会糊掉）
     coll.objects.link(ob)
     return ob
 
@@ -626,6 +640,8 @@ def build(mode):
     CAM_POS = (0.6, -4.0, 1.5)
     fol.set_lod(CAM_POS, 7.0)
     fol_far.set_lod(CAM_POS, 7.0)
+    if P.get("precip") == "snow":        # 雪天：树上和盆栽上有积雪
+        fol.snow = fol_far.snow = 0.8
 
     LT = P["lights"]                      # 0 白天 ~ 1 全部开灯
     day = LT < 0.5
@@ -841,11 +857,19 @@ def build(mode):
                 if night:                             # 店里的光洒到路上
                     al = bpy.data.lights.new("ShopLight", "AREA"); al.shape = "RECTANGLE"
                     al.size, al.size_y = sf, 2.4
-                    al.energy = 70 * LT; al.color = (1.0, 0.88, 0.7)
+                    # 每家店的灯不一样：暖黄、橘色、便利店那种白光（用 win_rng，不改变街道）
+                    al.energy = win_rng.uniform(40, 120) * LT
+                    al.color = win_rng.choice(((1.0, 0.85, 0.62), (1.0, 0.7, 0.45), (0.92, 0.96, 1.0), (1.0, 0.9, 0.75)))
                     ao_ = bpy.data.objects.new("ShopLight", al)
                     ao_.location = (X(-0.2), cy, 1.5)
                     ao_.rotation_euler = (0, math.radians(90) * side, 0)
                     C_FX.objects.link(ao_)
+                    sp_ = bpy.data.lights.new("ShopPool", "SPOT")    # 店门口地上的一圈光
+                    sp_.energy = win_rng.uniform(80, 200) * LT; sp_.spot_size = math.radians(80)
+                    sp_.spot_blend = 0.8; sp_.color = al.color
+                    so_ = bpy.data.objects.new("ShopPool", sp_)
+                    so_.location = (X(-0.7), cy, 2.75)
+                    C_FX.objects.link(so_)
                 nm = max(2, int(sf / 1.2))
                 for k in range(nm + 1):
                     mb.box((X(-0.03), y0 + 0.3 + sf * k / nm, 1.4), (0.08, 0.06, 2.8), M["frame_dark"])
@@ -1046,7 +1070,7 @@ def build(mode):
     mx, my = -RH + 0.3, C0 - 0.5
     sg.cyl((mx, my, 0), 0.04, 3.2, M["orange"], seg=8)
     sg.cyl((mx + 0.05, my + 0.02, 2.9), 0.42, 0.06, M["orange"], seg=24, axis="Y")
-    sg.cyl((mx + 0.05, my - 0.01, 2.9), 0.38, 0.04, M["mirror"], seg=24, axis="Y")
+    sg.sphere((mx + 0.05, my + 0.01, 2.9), 0.38, M["mirror"], seg=20, rings=10, scale=(1, 0.16, 1))   # 凸面镜
     sx_, sy_ = RH - 0.3, C0 - 0.6
     sg.cyl((sx_, sy_, 0), 0.03, 2.6, M["steel"], seg=8)
     sg.box((sx_, sy_ - 0.04, 2.25), (0.75, 0.03, 0.65), M["red"])
@@ -1461,12 +1485,18 @@ def setup_compositor(sc, mode, add_contrast=False):
             else:
                 idm.index = 1
             l.new(rl.outputs.get("IndexOB") or rl.outputs["Object Index"], idm.inputs[0])
+            idm2 = n.new("CompositorNodeIDMask")            # 2 = 文字
+            if "Index" in idm2.inputs:
+                idm2.inputs["Index"].default_value = 2
+            else:
+                idm2.index = 2
+            l.new(rl.outputs.get("IndexOB") or rl.outputs["Object Index"], idm2.inputs[0])
             dil = n.new("CompositorNodeDilateErode")
             if "Size" in dil.inputs:
                 dil.inputs["Size"].default_value = 2
             else:
                 dil.distance = 2
-            l.new(idm.outputs[0], dil.inputs[0])
+            l.new(cmath("MAXIMUM", idm.outputs[0], idm2.outputs[0]), dil.inputs[0])
             edge_ = cmath("MULTIPLY", edge_, cmath("SUBTRACT", 1.0, dil.outputs[0]))
             line_fac = cmath("MULTIPLY", edge_, 0.8)
         else:
@@ -1558,6 +1588,17 @@ def setup_compositor(sc, mode, add_contrast=False):
                 kw.variation = "ANISOTROPIC"; kw.size = int(size); kw.uniformity = 10
                 kw.sharpness, kw.eccentricity = 1.0, 2.0
             l.new(last, kw.inputs["Image"]); last = kw.outputs[0]
+            # 文字（pass_index=2）用没经过 Kuwahara 的画面，保持清楚
+            ob_idx = rl.outputs.get("IndexOB") or rl.outputs.get("Object Index")
+            if ob_idx is not None and bpy.context.view_layer.use_pass_object_index:
+                tm = n.new("CompositorNodeIDMask")
+                if "Index" in tm.inputs:
+                    tm.inputs["Index"].default_value = 2
+                    set_in(tm, "Anti-Alias", True)
+                else:
+                    tm.index = 2; tm.use_antialiasing = True
+                l.new(ob_idx, tm.inputs[0])
+                last = cmix("MIX", tm.outputs[0], last, graded)
 
         glare = n.new("CompositorNodeGlare")
         if "Type" in glare.inputs:
