@@ -1559,3 +1559,81 @@ def truck(mb, base, yaw_deg, rng, color=None):
     for s in (-1, 1):
         mb.box((s * 0.8, -2.92, 0.6), (0.2, 0.04, 0.2), tl)
     mb.transform(o, Matrix.Translation(Vector(base)) @ rot_z(yaw_deg).to_4x4())
+
+
+def truss_span(mb, x0, x1, y, z, height=6.0, width=5.4, mat_=None, panels=None):
+    """
+    铁路的下承式桁架桥（Warren 桁架）一跨：沿 X，从 x0 到 x1，桥面在 z。
+    两边各一片桁架（上弦、下弦、斜杆），上面有横撑。
+    """
+    m = mat_ or mat("Truss_Steel", (0.42, 0.3, 0.26), 0.5, 0.4)
+    L = x1 - x0
+    panels = panels or max(4, int(round(L / 5.0)))
+    p = L / panels
+    for s in (-1, 1):
+        yy = y + s * width / 2
+        mb.box(((x0 + x1) / 2, yy, z + 0.3), (L, 0.35, 0.6), m)                   # 下弦
+        mb.box(((x0 + x1) / 2, yy, z + height), (L - p, 0.4, 0.45), m)            # 上弦
+        for i in range(panels):                                                   # Warren：下-上-下 的三角形
+            xa, xb = x0 + i * p, x0 + (i + 1) * p
+            tn = (xa + p / 2, yy, z + height)
+            mb.tube((xa, yy, z + 0.4), tn, 0.16, 0.16, m, seg=4)
+            mb.tube(tn, (xb, yy, z + 0.4), 0.16, 0.16, m, seg=4)
+    for i in range(panels):                                                       # 上面的横撑
+        x = x0 + (i + 0.5) * p
+        mb.box((x, y, z + height + 0.1), (0.25, width, 0.3), m)
+        if i % 2:
+            mb.tube((x - p, y - width / 2, z + height + 0.1), (x, y + width / 2, z + height + 0.1), 0.08, 0.08, m, seg=4)
+    mb.box(((x0 + x1) / 2, y, z + 0.2), (L, width, 0.4), mat("Bridge_Deck", (0.3, 0.3, 0.3), 0.8))
+
+
+def pylon(mb, base, height=48.0, mat_=None):
+    """送电塔（铁塔）：四条腿往上收、横向的 X 撑、三层横担。返回挂电线的点 [(左, 右) × 3]。"""
+    m = mat_ or mat("Pylon_Steel", (0.62, 0.63, 0.62), 0.45, 0.6)
+    b = Vector(base)
+    w0, w1 = height * 0.16, height * 0.035
+    levels = 10
+    def corner(t, sx, sy):
+        w = w0 + (w1 - w0) * t
+        return b + Vector((sx * w, sy * w, t * height))
+    for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        mb.tube(corner(0, sx, sy), corner(1, sx, sy), 0.18, 0.1, m, seg=4)
+    for k in range(levels):
+        t0, t1 = k / levels, (k + 1) / levels
+        for (ax, ay), (bx, by) in (((-1, -1), (1, -1)), ((1, -1), (1, 1)), ((1, 1), (-1, 1)), ((-1, 1), (-1, -1))):
+            mb.tube(corner(t0, ax, ay), corner(t1, bx, by), 0.06, 0.06, m, seg=3)
+            mb.tube(corner(t0, bx, by), corner(t1, ax, ay), 0.06, 0.06, m, seg=3)
+            mb.tube(corner(t1, ax, ay), corner(t1, bx, by), 0.07, 0.07, m, seg=3)
+    pts = []
+    for k, (t, arm) in enumerate(((0.62, 7.0), (0.76, 8.0), (0.9, 6.5))):
+        z = b.z + t * height
+        mb.box((b.x, b.y, z), (0.8, 2 * arm, 0.8), m)
+        mb.tube(Vector((b.x, b.y - arm, z)), corner(t + 0.06, 0, 0), 0.06, 0.06, m, seg=3)
+        mb.tube(Vector((b.x, b.y + arm, z)), corner(t + 0.06, 0, 0), 0.06, 0.06, m, seg=3)
+        pts.append((Vector((b.x, b.y - arm, z - 1.5)), Vector((b.x, b.y + arm, z - 1.5))))
+    mb.tube(corner(1, 0, 0), corner(1, 0, 0) + Z * 4, 0.1, 0.05, m, seg=4)
+    return pts
+
+
+def backstop(mb, base, facing, rng, width=16.0, height=8.0):
+    """河川敷棒球场的挡网（バックネット）：钢柱 + 绿色的网（细条拼成的格子）。"""
+    pole = mat("Backstop_Pole", (0.55, 0.57, 0.56), 0.45, 0.6)
+    net = mat("Backstop_Net", (0.2, 0.32, 0.26), 0.6)
+    b = Vector(base)
+    f = Vector(facing).normalized()
+    sv = Z.cross(f).normalized()
+    o = mb.mark()
+    for k in range(5):                                           # 三折：中间一片 + 两边斜的
+        t = -1 + 2 * k / 4
+        mb.cyl((t * width / 2, 0, 0), 0.1, height, pole, seg=8)
+    for zz in (0.1, height * 0.5, height):
+        mb.box((0, 0, zz), (width, 0.06, 0.06), pole)
+    x = -width / 2
+    while x <= width / 2:
+        mb.box((x, 0, height / 2), (0.02, 0.02, height), net)
+        x += 0.35
+    z = 0.3
+    while z < height:
+        mb.box((0, 0, z), (width, 0.02, 0.02), net)
+        z += 0.35
+    mb.transform(o, Matrix.Translation(b) @ Matrix((sv, f, Z)).transposed().to_4x4())
