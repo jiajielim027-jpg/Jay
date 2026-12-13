@@ -1394,19 +1394,20 @@ def cedar(mb, fol, base, rng, height=16.0, crown=2.4, detail=1.0):
     bark = mat("Bark_Cedar", (0.3, 0.2, 0.14), 0.9)
     r0 = 0.18 + height * 0.012
     mb.tube(base - Z * 0.2, base + Z * height * 0.97, r0, r0 * 0.25, bark, seg=8)
-    levels = int(6 * detail) + 3
+    levels = int(7 * detail) + 4
     col = GREENS["blue"]
     for i in range(levels):
         t = (i + 0.5) / levels
-        z = height * (0.35 + 0.62 * t)
-        rad = crown * (1.0 - t * 0.85)
-        for _ in range(max(2, int(4 * (1 - t) * detail) + 1)):
-            a = rng.uniform(0, 2 * math.pi)
-            off = Vector((math.cos(a), math.sin(a), 0)) * rad * rng.uniform(0.2, 0.6)
+        z = height * (0.3 + 0.66 * t)
+        rad = crown * (1.05 - t * 0.85)
+        n = max(3, int(5 * (1 - t * 0.6) * max(detail, 0.7)) + 1)
+        for k in range(n):
+            a = 2 * math.pi * k / n + rng.uniform(-0.4, 0.4)
+            off = Vector((math.cos(a), math.sin(a), 0)) * rad * rng.uniform(0.35, 0.7)
             c = base + Z * z + off
             cc = _jitter(col, rng, 0.15)
-            fol.clump(c, rad * rng.uniform(0.55, 0.8), cc, leaf=max(0.09, rad * 0.12),
-                      ncenter=base + Z * (z + height * 0.05), nmix=0.5, aniso=(1, 1, 0.55), density=0.4 * detail,
+            fol.clump(c, rad * rng.uniform(0.6, 0.85), cc, leaf=max(0.1, rad * 0.14),
+                      ncenter=base + Z * (z + height * 0.05), nmix=0.5, aniso=(1, 1, 0.55), density=0.45 * detail,
                       shade=0.5)
 
 
@@ -1416,7 +1417,7 @@ def simple_house(mb, c, yaw_deg, rng, w=None, d=None, h=None):
     d = d or rng.uniform(7.0, 9.5)
     h = h or rng.choice((5.8, 6.0, 6.2, 8.8))
     wall = mat(f"House_Wall_{rng.randrange(len(WALL_COLS))}", rng.choice(WALL_COLS), 0.8)
-    roof_m = mat(f"Roof_{rng.randrange(len(ROOF_COLS))}", rng.choice(ROOF_COLS), 0.6)
+    roof_m = mat(f"Roof_Far_{rng.randrange(len(ROOF_COLS))}", rng.choice(ROOF_COLS), 0.85)
     o = mb.mark()
     mb.box((0, 0, h / 2), (w, d, h), wall)
     rh = d * 0.2
