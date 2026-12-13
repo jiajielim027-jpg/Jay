@@ -125,19 +125,12 @@ def main(build, default_mode="DAY", name="tokyo_shot"):
     for m in ta.MODES:
         if "--" + m.lower() in argv:
             mode = m
-    if "--preview" in argv:
-        ta.RES, ta.SAMPLES = (960, 540), 24
-    if "--res" in argv:
-        w, h = argv[argv.index("--res") + 1].lower().split("x")
-        ta.RES = (int(w), int(h))
-    if "--samples" in argv:
-        ta.SAMPLES = int(argv[argv.index("--samples") + 1])
+    ta.apply_cli(argv)
     build(mode)
     ta.setup_render("CYCLES", mode)
     if "--render" in argv:
         out = argv[argv.index("--render") + 1]
-        bpy.context.scene.render.filepath = out
-        bpy.ops.render.render(write_still=True)
+        ta.render_still(out)
         print(f"[{name}] saved:", out)
 
 

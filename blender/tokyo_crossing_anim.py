@@ -201,11 +201,7 @@ def main(argv):
             mode = m
     n = int(argv[argv.index("--frames") + 1]) if "--frames" in argv else 72
     ta.RES, ta.SAMPLES = (480, 270), 12
-    if "--res" in argv:
-        w, h = argv[argv.index("--res") + 1].split("x")
-        ta.RES = (int(w), int(h))
-    if "--samples" in argv:
-        ta.SAMPLES = int(argv[argv.index("--samples") + 1])
+    ta.apply_cli(argv)
     tc.build(mode)
     ta.setup_render("CYCLES", mode)
     animate(mode, n)
@@ -218,8 +214,7 @@ def main(argv):
     if "--still" in argv:
         f = int(argv[argv.index("--still") + 1])
         sc.frame_set(f)
-        sc.render.filepath = out
-        bpy.ops.render.render(write_still=True)
+        ta.render_still(out)
         print("[tokyo_crossing_anim] saved frame", f, out)
         return
     os.makedirs(out, exist_ok=True)
@@ -228,7 +223,7 @@ def main(argv):
     bpy.ops.render.render(animation=True)
     mp4 = os.path.join(out, "anim.mp4")
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", str(FPS), "-i",
-                    os.path.join(out, "f_%04d.png"), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    os.path.join(out, "f_%04d.png"), "-vf", "scale=%d:%d:flags=area" % tuple(ta.RES), "-c:v", "libx264", "-pix_fmt", "yuv420p",
                     "-crf", "18", mp4], check=False)
     print("[tokyo_crossing_anim] saved:", mp4)
 

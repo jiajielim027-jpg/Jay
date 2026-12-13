@@ -43,6 +43,13 @@ ENGINE = "CYCLES"          # "CYCLES"（推荐）或 "EEVEE"
 RES = (1920, 1080)
 SAMPLES = 128
 PAINTERLY = True           # Kuwahara 手绘笔触滤镜
+KUWAHARA = 3.5             # 笔触大小（1920 宽时的像素；以前是 5，太糊）
+ANIME_LOOK = False         # （实验，用户觉得太扁，默认关）学 sakura-crossing：冷色补光让阴影有颜色、树冠不自己挡光、远处的线变淡、暗紫亮暖的分色调色
+                           #（--classic 关掉，回到以前的样子）
+SUPERSAMPLE = 1            # 2 = 先渲染两倍大再缩小，线条和细节更干净（时间约 ×4，采样可以减半）。命令行 --ss 2
+FILL = 0.16                # 冷色补光强度（相对太阳）
+SHADOW_TINT = (0.36, 0.26, 0.62)   # 暗部往这个颜色抬（蓝紫）
+PAPER = (1.0, 0.96, 0.88)  # 亮部往这个颜色靠（暖的纸白）
 LINE_ART = True            # 动漫描边（细黑线，AnimeHallway 也有用）
 LINE_MODE = "COMPOSITE"    # "COMPOSITE"：后期用法线+深度找边（快，植物自动不描边）
                            # "FREESTYLE"：Blender 的 Freestyle（植物多的时候非常慢）
@@ -484,7 +491,7 @@ def build_sky(sun_dir, mode):
     drift = n.new("ShaderNodeValue"); drift.name = "CloudDrift"     # 动画用：云往 +X 飘（静帧是 0）
     drift.outputs[0].default_value = 0.0
 
-    def density(ox, oy):
+    def raw_density(ox, oy):
         c = n.new("ShaderNodeCombineXYZ")
         l.new(M("ADD", M("ADD", px, ox), drift.outputs[0]), c.inputs["X"]); l.new(M("ADD", py, oy), c.inputs["Y"])
         c.inputs["Z"].default_value = 1.3
@@ -492,13 +499,34 @@ def build_sky(sun_dir, mode):
         nz.inputs["Detail"].default_value = 7
         set_in(nz, "Roughness", 0.55); set_in(nz, "Distortion", 0.15)
         l.new(c.outputs[0], nz.inputs["Vector"])
-        return MR(nz.outputs["Fac"], S["cloud"][0], S["cloud"][1])
+        if not ANIME_LOOK:
+            return nz.outputs["Fac"]
+        # 新海诚的天空：一群一群的积云，中间是干净的蓝天 → 大尺度的「覆盖」噪波把云分成几团；
+        # 再加一层细噪波让边缘一粒一粒地鼓起来（棉花糖一样的轮廓）
+        cv = n.new("ShaderNodeTexNoise"); cv.inputs["Scale"].default_value = 0.065
+        cv.inputs["Detail"].default_value = 2
+        l.new(c.outputs[0], cv.inputs["Vector"])
+        fine = n.new("ShaderNodeTexNoise"); fine.inputs["Scale"].default_value = 1.1
+        fine.inputs["Detail"].default_value = 4; set_in(fine, "Roughness", 0.6)
+        l.new(c.outputs[0], fine.inputs["Vector"])
+        v = M("ADD", M("MULTIPLY", nz.outputs["Fac"], 0.8), M("MULTIPLY", fine.outputs["Fac"], 0.2))
+        return M("ADD", v, M("MULTIPLY", M("SUBTRACT", cv.outputs["Fac"], 0.5), 0.55))
 
+    c0, c1 = S["cloud"]
     sxy = Vector((sun_dir[0], sun_dir[1])).normalized() * 0.18
-    dens = density(0.0, 0.0)
-    light = MR(M("SUBTRACT", dens, density(sxy.x, sxy.y)), -0.05, 0.25)
-    rim = MR(dens, 0.0, 0.35, 1.0, 0.0)
-    light = M("MINIMUM", M("ADD", light, M("MULTIPLY", rim, 0.6)), 1.0)
+    r0 = raw_density(0.0, 0.0)
+    if ANIME_LOOK:
+        dens = MR(r0, c0 + 0.03, c0 + 0.055)                 # 清楚的轮廓（以前 0.1 宽，边缘糊）
+        soft = MR(r0, c0 + 0.03, c1 + 0.12)                  # 光照用柔和的厚度
+        light = MR(M("SUBTRACT", soft, MR(raw_density(sxy.x, sxy.y), c0 + 0.03, c1 + 0.12)), -0.06, 0.18)
+        rim = MR(soft, 0.0, 0.25, 1.0, 0.0)
+        light = M("MINIMUM", M("ADD", light, M("MULTIPLY", rim, 0.75)), 1.0)
+        light = M("MULTIPLY", light, MR(soft, 0.3, 1.0, 1.0, 0.75))    # 厚的地方稍微暗一点（云底）
+    else:
+        dens = MR(r0, c0, c1)
+        light = MR(M("SUBTRACT", dens, MR(raw_density(sxy.x, sxy.y), c0, c1)), -0.05, 0.25)
+        rim = MR(dens, 0.0, 0.35, 1.0, 0.0)
+        light = M("MINIMUM", M("ADD", light, M("MULTIPLY", rim, 0.6)), 1.0)
     mask = M("MULTIPLY", M("MULTIPLY", dens, MR(Z, 0.0, 0.08)), MR(Z, 0.15, 0.55, 1.0, 0.55))
     ccol = MIX(M("MULTIPLY", glow, 0.4), MIX(light, shade_c, lit_c), sun_c, "ADD")
     sky = MIX(mask, sky, ccol)
@@ -511,7 +539,7 @@ def build_sky(sun_dir, mode):
     tn = n.new("ShaderNodeTexNoise"); tn.inputs["Scale"].default_value = 1.2
     tn.inputs["Detail"].default_value = 2; set_in(tn, "Roughness", 0.5)
     l.new(cc.outputs[0], tn.inputs["Vector"])
-    top = MR(tn.outputs["Fac"], 0.35, 0.7, 0.03, 0.24)
+    top = MR(tn.outputs["Fac"], 0.35, 0.7, 0.03, 0.36 if ANIME_LOOK else 0.24)   # 动漫版：积雨云更高
     # 云团边缘再加一点细碎的起伏
     cc2 = n.new("ShaderNodeCombineXYZ")
     l.new(M("MULTIPLY", M("ARCTAN2", X, Y), 9.0), cc2.inputs["X"])
@@ -1300,8 +1328,12 @@ def setup_render(engine, mode):
     P = PRESETS[mode]
     sc = bpy.context.scene
     r = sc.render
-    r.resolution_x, r.resolution_y = RES
+    ss = max(1, int(SUPERSAMPLE))
+    r.resolution_x, r.resolution_y = RES[0] * ss, RES[1] * ss
     r.resolution_percentage = 100
+    sc["tokyo_out_res"] = list(RES)
+    if ANIME_LOOK:
+        anime_light_rig(P)
     if engine == "CYCLES":
         r.engine = "CYCLES"
         sc.cycles.samples = SAMPLES
@@ -1347,6 +1379,92 @@ def setup_render(engine, mode):
         vl.use_pass_z = True
         vl.use_pass_object_index = True
     setup_compositor(sc, mode, add_contrast=not look_ok)
+
+
+def anime_light_rig(P):
+    """
+    sakura-crossing 的「动漫光」，用 Cycles 的灯光链接做：
+      1. 树冠不接收自己（和别的树冠）的阴影：太阳分成两盏，
+         一盏照除了树冠以外的东西（树冠照样在地上投下斑驳的影子），
+         另一盏只照树冠，而且树冠不挡它（房子、电线杆还是会挡）。
+         这样树冠是一整块明亮的颜色，形状只靠叶团法线的明暗，不会出现一块块灰紫色。
+      2. 从太阳对面加一盏冷色、不投影的补光：阴影是有颜色的蓝紫，而不是变黑。
+    """
+    suns = [o for o in bpy.data.objects if o.type == "LIGHT" and o.data.type == "SUN"
+            and o.name.startswith("Sun") and not o.name.startswith("Sun_Foliage")]
+    fol = [o for o in bpy.data.objects if o.name.startswith("Foliage") and o.type == "MESH"]
+    if suns and fol:
+        excl = bpy.data.collections.get("LL_Foliage_Excl") or bpy.data.collections.new("LL_Foliage_Excl")
+        incl = bpy.data.collections.get("LL_Foliage_Incl") or bpy.data.collections.new("LL_Foliage_Incl")
+        for c, state in ((excl, "EXCLUDE"), (incl, "INCLUDE")):
+            for o in fol:
+                if o.name not in c.objects:
+                    c.objects.link(o)
+            for co in c.collection_objects:
+                co.light_linking.link_state = state
+        for s in suns:
+            s.light_linking.receiver_collection = excl
+            s2 = s.copy()
+            s2.name = "Sun_Foliage"
+            for c in s.users_collection:
+                c.objects.link(s2)
+            s2.light_linking.receiver_collection = incl
+            s2.light_linking.blocker_collection = excl
+    if P.get("night") or not suns:
+        return
+    s = suns[0]
+    to_sun = (s.matrix_world.to_quaternion() @ Vector((0, 0, 1))).normalized()
+    fdir = Vector((-to_sun.x, -to_sun.y, 0.0))
+    if fdir.length < 1e-3:
+        fdir = Vector((0, -1, 0))
+    fdir = fdir.normalized() * math.cos(math.radians(35)) + Vector((0, 0, math.sin(math.radians(35))))
+    fd = bpy.data.lights.new("Fill", "SUN")
+    fd.energy = s.data.energy * FILL
+    fd.color = (0.62, 0.64, 1.0)
+    fd.angle = math.radians(60)
+    fd.use_shadow = False
+    fo = bpy.data.objects.new("Fill", fd)
+    fo.rotation_euler = (-fdir).to_track_quat("-Z", "Y").to_euler()
+    for c in s.users_collection:
+        c.objects.link(fo)
+
+
+def apply_cli(argv):
+    """各脚本共用的命令行：--preview --res WxH --samples N --ss 2 --classic"""
+    global RES, SAMPLES, SUPERSAMPLE, ANIME_LOOK
+    if "--preview" in argv:
+        RES, SAMPLES = (960, 540), 24
+    if "--res" in argv:
+        w, h = argv[argv.index("--res") + 1].lower().split("x")
+        RES = (int(w), int(h))
+    if "--samples" in argv:
+        SAMPLES = int(argv[argv.index("--samples") + 1])
+    if "--ss" in argv:
+        SUPERSAMPLE = int(argv[argv.index("--ss") + 1])
+    if "--classic" in argv:
+        ANIME_LOOK = False
+    if "--flat" in argv:              # 实验中的「sakura-crossing 风格」：冷色补光、树冠不挡光
+        ANIME_LOOK = True
+
+
+def downscale(path):
+    """超采样（SUPERSAMPLE>1）渲染出来的图缩回目标大小（Box 滤波 = 每 2x2 像素取平均）"""
+    sc = bpy.context.scene
+    w, h = sc.get("tokyo_out_res", (sc.render.resolution_x, sc.render.resolution_y))
+    if (w, h) == (sc.render.resolution_x, sc.render.resolution_y) or not os.path.isfile(path):
+        return
+    im = bpy.data.images.load(path)
+    im.scale(int(w), int(h))
+    im.filepath_raw = path
+    im.save()
+    bpy.data.images.remove(im)
+
+
+def render_still(path):
+    sc = bpy.context.scene
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    downscale(bpy.path.abspath(path))
 
 
 def setup_line_art(sc):
@@ -1502,6 +1620,10 @@ def setup_compositor(sc, mode, add_contrast=False):
                 dil.distance = 2
             l.new(cmath("MAXIMUM", idm.outputs[0], idm2.outputs[0]), dil.inputs[0])
             edge_ = cmath("MULTIPLY", edge_, cmath("SUBTRACT", 1.0, dil.outputs[0]))
+            if ANIME_LOOK:      # 30 米内线最清楚，250 米外没有线：远景保持安静
+                fade = cmath("MINIMUM", cmath("MAXIMUM", cmath("MULTIPLY", cmath("SUBTRACT", 5.52, logd),
+                                                                1.0 / 2.12), 0.0), 1.0)
+                edge_ = cmath("MULTIPLY", edge_, fade)
             line_fac = cmath("MULTIPLY", edge_, 0.8)
         else:
             line_fac = None
@@ -1584,7 +1706,7 @@ def setup_compositor(sc, mode, add_contrast=False):
         tm = None
         if PAINTERLY:
             kw = n.new("CompositorNodeKuwahara")
-            size = max(2.0, 5.0 * sc.render.resolution_x / 1920.0)
+            size = max(2.0, (KUWAHARA if ANIME_LOOK else 5.0) * sc.render.resolution_x / 1920.0)
             if "Type" in kw.inputs:
                 kw.inputs["Type"].default_value = "Anisotropic"
                 set_in(kw, "Size", size); set_in(kw, "Uniformity", 10)
@@ -1629,8 +1751,18 @@ def setup_compositor(sc, mode, add_contrast=False):
         set_in(flt, ("Factor", "Fac"), 0.1)
         l.new(last, flt.inputs["Image"]); last = flt.outputs[0]
 
+        if ANIME_LOOK:
+            # 分色调色：暗部往蓝紫抬（黑色变成有颜色的暗），亮部往暖白靠
+            bw = n.new("CompositorNodeRGBToBW")
+            l.new(last, bw.inputs[0])
+            lum = bw.outputs[0]
+            dark = cmath("MAXIMUM", cmath("SUBTRACT", 1.0, cmath("MULTIPLY", lum, 1.0 / 0.45)), 0.0)
+            last = cmix("ADD", cmath("MULTIPLY", cmath("MULTIPLY", dark, dark), P.get("tint_k", 0.10)),
+                        last, P.get("shadow_tint", SHADOW_TINT))
+            hi = cmath("MINIMUM", cmath("MAXIMUM", cmath("MULTIPLY", cmath("SUBTRACT", lum, 0.6), 2.5), 0.0), 1.0)
+            last = cmix("MIX", cmath("MULTIPLY", hi, 0.12), last, PAPER)
         hs = n.new("CompositorNodeHueSat")
-        set_in(hs, "Saturation", 1.08)
+        set_in(hs, "Saturation", 1.16 if ANIME_LOOK else 1.08)
         l.new(last, sock(hs.inputs, "Image"))
         l.new(hs.outputs[0], out.inputs[0])
     except Exception as ex_:
@@ -1663,15 +1795,13 @@ def main(argv):
     if "--mode" in argv:
         mode = argv[argv.index("--mode") + 1].upper()
     engine = "EEVEE" if "--eevee" in argv else ENGINE
-    if "--preview" in argv:
-        RES, SAMPLES = (960, 540), 24
+    apply_cli(argv)
     build(mode)
     setup_render(engine, mode)
     if "--render" in argv:
         i = argv.index("--render")
         path = argv[i + 1] if i + 1 < len(argv) else "//tokyo_alley.png"
-        bpy.context.scene.render.filepath = path
-        bpy.ops.render.render(write_still=True)
+        render_still(path)
         print("[tokyo_alley] saved:", path)
     else:
         print("[tokyo_alley] 完成！小键盘 0 看相机，F12 渲染。")

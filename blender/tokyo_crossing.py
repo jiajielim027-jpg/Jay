@@ -328,14 +328,12 @@ def main(argv):
     for m in ta.MODES:
         if "--" + m.lower() in argv:
             mode = m
-    if "--preview" in argv:
-        ta.RES, ta.SAMPLES = (960, 540), 24
+    ta.apply_cli(argv)
     build(mode)
     ta.setup_render("CYCLES", mode)
     if "--render" in argv:
         i = argv.index("--render")
-        bpy.context.scene.render.filepath = argv[i + 1]
-        bpy.ops.render.render(write_still=True)
+        ta.render_still(argv[i + 1])
         print("[tokyo_crossing] saved:", argv[i + 1])
 
 
