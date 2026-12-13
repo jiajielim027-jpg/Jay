@@ -1,7 +1,9 @@
-# 02 · Data sources: everything we know about "what is where" in Tokyo
+# Data sources: everything we know about "what is where" in Tokyo
+
+> Appendix to `../PLAN.md`. Used in Phase 3 (Tokyo into Blender) and Phase 5 (interiors).
 
 > The data hosts below were **not reachable from the cloud session** that wrote this file. Downloads run on the
-> owner's home machine (`scripts/bootstrap.*`, then the pipeline). Raw data is large: never commit it to git
+> owner's home machine. Raw data is large: never commit it to git
 > (`data/raw/` is ignored).
 
 ## A. City geometry (the "every building" part)
@@ -71,7 +73,7 @@
 
 ## B. "What is inside each shop"
 
-**No open dataset lists the actual contents of real shops.** This is what is available (details in `05_INTERIORS.md`):
+**No open dataset lists the actual contents of real shops.** This is what is available (details in `../PLAN.md`, Phase 5):
 
 | Level | Source | Example |
 |---|---|---|
@@ -91,7 +93,7 @@ Shinjuku Kabukicho, Ōgado-nishi, Tabata station south exit, Kōenji Hikawa shri
 Roppongi Hills Sky Deck…). **The coordinates are approximate and must be checked on the map before use.**
 We build the real place, not a copy of a film frame.
 
-## D. How the pipeline already handles this
+## D. Reference only: how a web project does it
 
 jeantimex/tokyo:
 - `npm run fetch -- --area=shinjuku` downloads PLATEAU (by mesh), OSM (Overpass), GSI DEM and the aerial photo into `data/raw/shinjuku/`;

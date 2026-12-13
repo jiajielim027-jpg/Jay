@@ -1,7 +1,10 @@
-# 01 · Prior art: what already exists and what we reuse
+# Appendix: browser-based projects (reference only)
+
+> Appendix to `../PLAN.md`. The owner chose **Blender** for modelling and lighting. These web projects matter only for
+> Phase 6 (the walkable website). Most have few stars: we read them for ideas and do not depend on them.
 
 Researched 2026-12-13 (web and GitHub). Star counts were taken on that day. All the code projects we plan to reuse are
-**MIT licensed**: we may copy and modify them, but we must keep their copyright notices (see `08_LEGAL.md`).
+**MIT licensed**: we may copy and modify them, but we must keep their copyright notices.
 
 ## The two halves of our project already exist separately
 
@@ -31,7 +34,7 @@ anime-style 3D world in the browser:
 | [StarKnightt/summer-cycle](https://github.com/StarKnightt/summer-cycle) (80★) | A Ghibli and Shinkai background-painting look in three.js, with the time of day switched with T (afternoon / golden hour / sunset / dusk), a painted leaf atlas and code-generated clouds. |
 | [mkturkcan/boundless-nyc](https://github.com/mkturkcan/boundless-nyc) | The architecture that jeantimex/tokyo follows (an offline compiler, binary tiles and a streaming client). |
 | [takram three-geospatial](https://github.com/takram-design-engineering/three-geospatial) | The atmosphere and volumetric clouds jeantimex/tokyo uses (physically based: it will need anime grading on top). |
-| [Synesthesias/PLATEAU-SDK-for-Unity](https://github.com/Synesthesias/PLATEAU-SDK-for-Unity) (120★) | The official Unity route. We chose the browser instead (see `03_ARCHITECTURE.md`). |
+| [Synesthesias/PLATEAU-SDK-for-Unity](https://github.com/Synesthesias/PLATEAU-SDK-for-Unity) (120★) | The official Unity route. Not chosen: the owner's PC has no dedicated graphics card. |
 | [pixelx-jp/plateau-creative-mcp](https://github.com/pixelx-jp/plateau-creative-mcp) | An MCP server that exports PLATEAU blocks as `.glb` files, useful for hand-modelling landmarks in Blender. |
 | [MLIT PLATEAU × three.js tutorial](https://www.mlit.go.jp/plateau/learning/tpc12-1/) | The official tutorial. Watch out for the CESIUM_RTC offset in PLATEAU 3D Tiles. |
 | [ahujasid blender-mcp](https://github.com/ahujasid/mcp-for-blender) (38k★) | Lets an agent drive a running Blender. Optional, for hero-asset modelling at home. |

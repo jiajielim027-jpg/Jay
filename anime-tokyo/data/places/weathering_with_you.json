@@ -1,0 +1,13 @@
+{
+  "_note": "Real places publicly associated with Weathering With You (天気の子). Coordinates are APPROXIMATE (decimal degrees, WGS84) and must be checked on a map before use. We model the real place as it is today; we do not copy film frames. Sources: rurubu.jp/andmore/article/8333, tsunagujapan.com (天气之子 圣地巡礼), businessinsider.jp/post-195692.",
+  "places": [
+    {"id": "yoyogi_kaikan_site", "name": "代々木会館 跡地（代々木駅西口）", "lat": 35.6835, "lon": 139.7016, "note": "The abandoned building with the rooftop shrine in the film. Demolished around 2020; an office building stands there now."},
+    {"id": "kabukicho", "name": "新宿 歌舞伎町", "lat": 35.6950, "lon": 139.7025, "note": "Neon streets where the boy arrives; Kabukicho Ichibangai gate area."},
+    {"id": "ogado_nishi", "name": "新宿大ガード西 交差点", "lat": 35.6938, "lon": 139.6993, "note": "Railway underpass and big crossing west of Shinjuku Station."},
+    {"id": "shinjuku_crossing_1", "name": "新宿1号踏切（小田急線・南新宿付近）", "lat": 35.6835, "lon": 139.6975, "note": "Level crossing near Minami-Shinjuku; verify the exact position."},
+    {"id": "tabata_south", "name": "田端駅 南口", "lat": 35.7370, "lon": 139.7615, "note": "Quiet station exit up a slope beside the tracks. Outside the first area."},
+    {"id": "koenji_kisho_jinja", "name": "高円寺氷川神社・気象神社", "lat": 35.7036, "lon": 139.6497, "note": "The only shrine in Japan dedicated to the weather; geta-shaped ema. Outside the first area."},
+    {"id": "ginza_asahi_inari", "name": "朝日稲荷神社（銀座八丁目）", "lat": 35.6680, "lon": 139.7618, "note": "Shrine on a building rooftop; said to be a model for the rooftop shrine. Outside the first area."},
+    {"id": "roppongi_skydeck", "name": "六本木ヒルズ 森タワー スカイデッキ", "lat": 35.6605, "lon": 139.7292, "note": "Open rooftop view over Tokyo. Outside the first area."}
+  ]
+}

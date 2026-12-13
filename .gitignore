@@ -1,2 +1,7 @@
 __pycache__/
 *.pyc
+
+# 参考图、购买的素材、下载的视频和原始数据：不要提交（仓库是公开的）
+anime-tokyo/references/private/
+anime-tokyo/data/raw/
+anime-tokyo/research/videos/
