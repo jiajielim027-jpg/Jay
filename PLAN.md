@@ -4,6 +4,22 @@
 > 动手之前先读完全文。任何工作和这份文件冲突时，以这份文件为准；这份文件没写到的方向性问题，先问用户。
 > 用户用**简体中文**交流，经常用手机看结果。跟用户说话一律用中文，结果要配图（渲染图）。
 > 写于 2026-12-13，在云端（没有显卡的容器）完成。用户回到家后会在自己的电脑上用 T3 Code 继续。
+>
+> **这份是总览。** 每一部分的详细做法在 `anime-tokyo/guides/`（说明书），每个任务的具体步骤在 `anime-tokyo/tasks/`（任务卡）。
+> 完整的文件地图在 §13，进度表在 §14。
+
+| 想知道 | 看哪里 |
+|---|---|
+| 用户到底要什么、什么不能做 | 本文件 §1、§2 |
+| 怎样设置 T3 Code 和 3 个 Gemini、怎样派任务和验收 | `anime-tokyo/guides/01_T3_ORCHESTRATION.md` |
+| 画风怎么做（灯光、材质、天空、后期的具体数值） | `anime-tokyo/guides/02_LOOK_GUIDE.md` |
+| 没有显卡怎么渲染、晚上排队渲染 | `anime-tokyo/guides/03_CPU_RENDERING.md` |
+| 真实东京（PLATEAU、OSM）怎么进 Blender | `anime-tokyo/guides/04_PLATEAU_TO_BLENDER.md` |
+| Godot 游戏 / 网页怎么做 | `anime-tokyo/guides/05_GODOT_PIPELINE.md` |
+| 店铺里面怎么做 | `anime-tokyo/guides/06_INTERIORS.md` |
+| 360° 全景漫步网站 | `anime-tokyo/guides/07_TOUR_360.md` |
+| 时间、季节、天气 | `anime-tokyo/guides/08_TIME_SEASON_WEATHER.md` |
+| 每个阶段的任务卡（派给 Gemini 用） | `anime-tokyo/tasks/README.md` |
 
 ---
 
@@ -15,12 +31,14 @@
 3. 开一个 **Claude** 线程，把下面这段话贴给它：
 
 ```
-请完整阅读仓库根目录的 PLAN.md，再读 blender/HANDOFF.md 和 anime-tokyo/ 里的两份附录。
+请完整阅读仓库根目录的 PLAN.md，再读 blender/HANDOFF.md、anime-tokyo/guides/01_T3_ORCHESTRATION.md
+和 anime-tokyo/tasks/README.md（其他 guides 按需要读）。
 你是总指挥：你的额度不多，所以你只负责计划、分派任务、检查结果、跟我沟通（用中文）；
 重的工作（看 YouTube 教程、写代码、建模、渲染、跑脚本）交给 3 个 Gemini（gemini-A / gemini-B / gemini-C），
 用 T3 Code 的 delegate_task 分派，每个任务一个独立的 git worktree。
-先做 PLAN.md 的 Phase 0（检查我的电脑、装好 Blender），把结果告诉我；
-然后按 Phase 1 同时派出三个 Gemini。每完成一项都要给我看渲染图，我同意了才进下一步。
+先照任务卡 anime-tokyo/tasks/P0_setup.md 做 Phase 0（检查我的电脑、装好 Blender、测渲染速度），把结果告诉我；
+然后把 P1A、P1B、P1C 三张任务卡同时派给 gemini-A、gemini-B、gemini-C。
+每完成一项都要给我看渲染图（我用手机看，图要清楚），我同意了才进下一步。
 记住 §2「绝对不能跑歪」。
 ```
 
@@ -64,8 +82,20 @@
 1. **画面效果**：光影、高清、动漫画风，要和参考图一样。这一条最重要，做不到前面的就不要往后做。
 2. **真实的东京**：每栋建筑都在正确的位置，有正确的大小和形状。
 3. **时间、季节、天气**：早上、下午、黄昏、夜晚、春夏秋冬、下雪、下雨。
-4. **可以互动**：网站或游戏，可以走、可以进店。
+4. **可以互动**：网站或游戏，可以走、可以进店。先做 360° 全景漫步网站，再做 **Godot** 自由走动版（用户问过「用 Godot 可以吗」→ 可以，见 §6.4）。
 5. 店铺里面有什么（加分项）。
+
+### 1.4 用户说过「喜欢」和「不喜欢」的（具体的反馈记录）
+| 日期 | 用户说 | 意思 | 我们怎么做 |
+|---|---|---|---|
+| 12-13 之前 | 「为什么这个树会在空中」 | 物件没贴地 | 已修；以后每张图检查浮空（§10 第 8 条） |
+| 12-13 之前 | 「为什么好像有点不高清」 | Kuwahara 太重、分辨率低 | 最终图原生 1080p、Kuwahara ≤ 1.5 或不用 |
+| 12-13 | 「先停止视频」「你不需要去做什么视频」 | 不要视频 | 动画工作停止 |
+| 12-13 | 「有点扁了」 | 否定 `--flat` 试验（阴影变亮、对比变低） | `--flat` 默认关、不再用 |
+| 12-13 | 「目前最满意的是火车跟一开始做的小巷」 | 喜欢平交道和小巷的光影和生活感 | 保留 `tokyo_crossing.py`、`tokyo_alley.py`；P2 可以从这两个出发 |
+| 12-13 | 「Blender anime background 那种效果才是我要的」 | 参考图（信箱、AnimeHallway） | §3 和 `02_LOOK_GUIDE.md` |
+| 12-13 | 「GitHub 不要只有几百星的」 | 工具要选很多人用的 | §7.3 只列高星；低星但对口的单独标出 |
+| 12-13 | 「用 Godot 可以吗」 | 想要游戏 | 可以：Blender 烘焙光影 + Godot 做互动（§6.4） |
 
 ---
 
@@ -84,6 +114,9 @@
 - ❌ **不要照抄电影的画面、角色、logo、音乐。** 只学风格。
 - ❌ **不要用真实品牌的 logo**（便利店等）。店名用 OpenStreetMap 的文字可以，图形 logo 不行。
 - ❌ **不要把别人的素材或参考图提交到仓库。** 这个仓库是**公开的**（public）。参考文件放在 `anime-tokyo/references/private/`（已加进 .gitignore）。
+- ❌ **不要在画面还没过关时做互动。** Godot、网站都是 Phase 6，前面每一阶段用户都说「对」了才开始。
+- ❌ **不要在 Godot 里用即时光照「重新打光」。** 光影只在 Blender 里做（用户就是因为 Blender 的光影才选它），Godot 只显示烘焙好的结果。
+- ❌ **不要自己决定花钱、公开发布。** 租云电脑、把网站发到公开网址，都要先问用户。
 
 ---
 
@@ -159,6 +192,8 @@ blender -b -P blender/tokyo_shrine.py  -- --day --res 1920x1080 --samples 64 --r
   - 小图先用 AI 放大看效果：[upscayl](https://github.com/upscayl/upscayl)（54k★）或
     [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)（38k★，有动漫模型）。**最终图还是要原生渲染。**
   - 需要大量渲染时，可以按小时租有显卡的云电脑（要先问用户，因为要花钱）。
+- **Godot 在没有显卡的电脑上**：用 **Compatibility 渲染器**（OpenGL，官方文档说它支持的硬件范围最广），光影在 Blender 烘焙好，Godot 只显示 → 核显也跑得动（Phase 6b 第一步要实测帧数）。Godot 自己的光照烘焙（LightmapGI）需要支持 Vulkan/D3D12/Metal 的硬件才能烘焙，所以**我们在 Blender 里烘焙**。
+- 详细的速度测试、加速设置、晚上排队渲染的脚本：`anime-tokyo/guides/03_CPU_RENDERING.md`。
 - **Claude 额度少**：Claude 只做计划、分派、检查、沟通。重活交给 Gemini。
 - **仓库是公开的**：不要提交别人的素材、参考图、下载的视频、API key。
 
@@ -184,6 +219,9 @@ Blender 的光影（Cycles 的光线追踪：真实的投影、反弹光、发�
 6. **高清**：1920×1080 以上，必要时先渲染 2 倍大再缩小（`--ss 2`）。
 7. 《天气之子》特有的效果：雨、积水倒影、云缝里透下来的阳光、巨大的积雨云、雨后天晴的强烈对比。
 
+**详细的起点数值**（太阳角度、强度、颜色、Angle、World 颜色、Cycles 设置、材质节点结构、合成器每个节点的数值、常见问题对照表）都在
+`anime-tokyo/guides/02_LOOK_GUIDE.md`。Phase 1 研究后由 gemini-A 更新，Phase 2 用户确认后变成 `blender/anime_look.py`（画风套件）。
+
 ### 6.3 真实的东京怎么进 Blender（Phase 3）
 - **PLATEAU**（日本政府的 3D 城市模型，东京 23 区每一栋建筑都有）：
   - 官方有 **Blender 导入教程**：[TOPIC 8-1](https://www.mlit.go.jp/plateau/learning/tpc08-1/)、[TOPIC 8-2](https://www.mlit.go.jp/plateau/learning/tpc08-2/)。
@@ -201,25 +239,45 @@ Blender 的光影（Cycles 的光线追踪：真实的投影、反弹光、发�
   4. 地标（车站、神社等）单独精细建模。
 - **范围**：「每一栋建筑」用 PLATEAU 做得到。「每一个细节」只能用规则生成，近处的再手工加强。
   **一次只做一区，先做新宿**（《天气之子》的主要舞台）。
+- **从哪一块开始**：PLATEAU 按 1km 网格（3 次メッシュ，8 位数字）分文件。`python anime-tokyo/scripts/meshcode.py 35.6896 139.7006`
+  算出新宿站在 **53394526**（站在网格西边边缘；西新宿高楼在 53394525，歌舞伎町在 53394536）。先做 53394526，再做周围 3×3。
+- **转换工具**：首选 **PLATEAU GIS Converter**（官方发布、MIERUNE 开发，CityGML → glTF / OBJ 等）；
+  备用 Blender 插件 Plateau-Blender-Importer、blender-citygml-importer-exporter（星数少，只当备用）。
+- **坐标**：EPSG:6677（JGD2011 平面直角第 IX 系，米）。坐标数字很大 → 一定要把局部原点移到新宿站东口（`anime-tokyo/data/origin.json`）。
+- 详细步骤（下载、转换、对齐、属性、材质分配、道路、招牌、地标）：`anime-tokyo/guides/04_PLATEAU_TO_BLENDER.md`。
 
 ### 6.4 互动（网站或游戏）怎么做（Phase 6，画面通过以后才做）
-没有显卡的电脑跑不动即时渲染的高画质城市，所以分两步：
-1. **先做「360° 全景漫步」网站**：
-   - 在街上每隔几米，用 Blender（Cycles 全景相机）渲染一张 360° 全景图，每个时间和季节各一套；
-   - 用 [Pannellum](https://github.com/mpetroff/pannellum)（4.9k★，MIT）做成网页，像 Google 街景那样一点一点往前走；
-   - 店铺门口点一下就进入店内的全景。
-   - **画质 100% 就是 Blender 的画质，任何电脑和手机都打得开。**
-2. **再做即时 3D 版**：
-   - 用 Cycles 把光影**烘焙**（bake）进贴图，导出 glTF（[glTF-Blender-IO](https://github.com/KhronosGroup/glTF-Blender-IO)，1.7k★），
-     再用 [three.js](https://github.com/mrdoob/three.js)（121k★）做成可以自由走动的网页；
-   - 光影已经算好了，所以弱一点的电脑也跑得动；
-   - 参考 `anime-tokyo/PRIOR_ART_WEB.md`。
+没有显卡的电脑跑不动「即时计算光影的高画质城市」，所以原则是：**光影在 Blender 里算好，互动层只负责显示和走路。** 分两步：
+
+**6a · 360° 全景漫步网站（先做，最便宜，画质 100% 是 Blender）**
+- 在街上每隔 5～8 米，用 Blender（Cycles 全景相机，等距柱状投影，4096×2048）渲染一张 360° 全景图，每个时间、季节各一套；
+- 用 [Pannellum](https://github.com/mpetroff/pannellum)（4.9k★，MIT）做成网页，像 Google 街景那样一点一点往前走；
+- 店铺门口点一下就进入店内的全景；角落按钮切换早上 / 下午 / 黄昏 / 夜晚；
+- 任何电脑和手机都打得开。详细：`anime-tokyo/guides/07_TOUR_360.md`。
+
+**6b · Godot 自由走动版（游戏 + 网页）**
+- 用户问「用 Godot 可以吗」→ **可以，而且很适合**：[godotengine/godot](https://github.com/godotengine/godot)（122k★，MIT，免费）。
+- 做法：
+  1. **Blender**：每个街区（100m × 100m）做第二套 UV → 用 Cycles **烘焙光照图**（每个时间一套：早上、下午、黄昏、夜晚；加夜晚发光图、积雪遮罩）→ 放简单的碰撞盒（名字加 `-colonly`）→ 导出 **.glb**（glTF）。
+  2. **Godot 4.8**（2026-12 最新稳定版）+ **Compatibility 渲染器**（OpenGL，支持旧电脑和核显；**网页导出只能用这个**）。
+  3. 材质用自定义 shader：「手绘贴图 × 烘焙光照」，unshaded（Godot 不重新打光，画面最接近 Blender）。
+  4. 第一人称走路（CharacterBody3D，键盘鼠标；手机用虚拟摇杆）；店门用 Area3D，按 E 进店（换到店内场景）。
+  5. 切换时间、季节、天气：换光照图（可以渐变）、换天空全景图、开关雨雪粒子（CPUParticles3D）、调湿度和积雪。
+  6. 后期：Environment 的 Glow、雾、调色（Compatibility 都支持）+ 全屏 shader 做颗粒和暗角（Compatibility 不支持 CompositorEffects，但支持全屏 quad）。
+  7. 导出：**网页版**（单线程导出，Godot 4.3 起支持，不需要特殊服务器设置，可以放 GitHub Pages）+ Windows / Mac 桌面版。
+- 注意：**只用 GDScript**（官方文档：Godot 4 的 C# 项目不能导出网页）；Godot 自己的 LightmapGI 烘焙需要 Vulkan 级别的显卡，所以在 Blender 烘焙。
+- 详细（核对过官方文档的事实表、Blender 烘焙设置、项目结构、shader 和 GDScript 起点代码、性能目标、发布步骤）：`anime-tokyo/guides/05_GODOT_PIPELINE.md`。
+
+**为什么不用别的**：Unity 需要较好的显卡、有收费条款；three.js（121k★）只做网页、没有编辑器，要全部手写——留作备选（`anime-tokyo/PRIOR_ART_WEB.md` 里的网页项目都是 three.js 做的，可以参考它们的做法）。
 
 ### 6.5 店铺里面（Phase 5）
 - **没有任何公开资料记录每家店里面卖什么、怎么摆。** 能拿到的是 OSM 的店名、类型（便利店、拉面、书店……）、营业时间、楼层。
 - 做法：每一种店做一套「室内模板」（便利店：货架、冷柜、收银台、咖啡机、杂志架……），按真实店铺的类型和店名生成。
   有名的店，用户可以自己拍照当参考。**不要爬 Google 地图、街景、食べログ**（违反它们的使用条款）。
 - 新宿站、东京站的通道和楼层：国土交通省有公开的**室内地图**（见 `DATA_SOURCES.md` A5）。
+- 先做两种模板：**便利店**（杂志架靠窗、整面饮料冷柜、冷白灯光）和**拉面店**（食券机、吧台、开放厨房、暖黄灯光、蒸气）。
+- 营业时间（OSM `opening_hours`）可以用在 Godot 里：晚上关门的店灯暗、铁卷门拉下。
+- 详细布局、尺寸、灯光、模板选择规则、`shops.json` 格式：`anime-tokyo/guides/06_INTERIORS.md`。
 
 ### 6.6 时间、季节、天气（Phase 4）
 - 时间：早上、中午、下午、黄昏、夜晚（`blender/tokyo_alley.py` 的 `PRESETS` 已有太阳角度、颜色、调色可以沿用）。
@@ -228,7 +286,11 @@ Blender 的光影（Cycles 的光线追踪：真实的投影、反弹光、发�
   - 夏：《天气之子》的雨季，积雨云；
   - 秋：银杏和红叶，明治神宫外苑的银杏大道就在新宿旁边；
   - 冬：下雪（电影里也有夏天下雪的场景）。
-- 天气：晴、多云、雨（湿地面倒影、雨丝、水花）、雪（积雪）。
+- 天气：晴、多云、雨（湿地面倒影、雨丝、水花）、雪（积雪）、雨后天晴（《天气之子》最经典）。
+- 加一个「**蓝调时刻**」（日落后 20 分钟，天空深蓝紫、灯光和天空一样亮）——最有新海诚味道。
+- 太阳方位用真实的经纬度和日期计算（夏天日落在西北、冬天在西南）。
+- 不做全部 80 种组合，Phase 4 先做 8 种代表组合拼成对照表给用户选。
+- 每种时间的太阳参数、每个季节的植物和地面、雨雪的做法：`anime-tokyo/guides/08_TIME_SEASON_WEATHER.md`。
 
 ---
 
@@ -320,13 +382,32 @@ Claude 在云端打不开 YouTube，以下是搜索到的，**还没看过、没
 |---|---|---|
 | 121,031 | [mrdoob/three.js](https://github.com/mrdoob/three.js)（MIT） | 网页 3D 引擎 |
 | 4,943 | [mpetroff/pannellum](https://github.com/mpetroff/pannellum)（MIT） | 网页 360° 全景浏览器（「全景漫步」用） |
-| 1,713 | [KhronosGroup/glTF-Blender-IO](https://github.com/KhronosGroup/glTF-Blender-IO)（Apache-2.0） | Blender 导出 glTF 给网页用 |
+| 1,713 | [KhronosGroup/glTF-Blender-IO](https://github.com/KhronosGroup/glTF-Blender-IO)（Apache-2.0） | Blender 导出 glTF（给 Godot 和网页用；Blender 内置） |
+
+**游戏引擎（Phase 6b）：**
+
+| 星数 | 项目 | 用途 |
+|---|---|---|
+| 122,050 | [godotengine/godot](https://github.com/godotengine/godot)（MIT） | **Phase 6b 的游戏引擎**。4.8 稳定版；Compatibility 渲染器支持核显和网页导出 |
+| — | [godotengine/godot-docs](https://github.com/godotengine/godot-docs) | 官方文档原文（docs.godotengine.org 打不开时，可以在这里读 .rst 原文） |
+
+**PLATEAU 专用工具（星数不多，但是官方或专门做这件事的，没有高星的替代）：**
+
+| 星数 | 项目 | 用途 |
+|---|---|---|
+| 108 | [MIERUNE/plateau-gis-converter](https://github.com/MIERUNE/plateau-gis-converter)（官方版在 Project-PLATEAU 组织发布） | **首选**：PLATEAU CityGML → glTF / OBJ / GeoPackage……，有图形界面和命令行 |
+| 30 | [nneri-hin/Plateau-Blender-Importer](https://github.com/nneri-hin/Plateau-Blender-Importer) | Blender 插件，按网格编号或经纬度导入（备用，要先确认支持 Blender 5.3） |
+| 29 | [virtualcitySYSTEMS/blender-citygml-importer-exporter](https://github.com/virtualcitySYSTEMS/blender-citygml-importer-exporter) | 通用 CityGML 2.0/3.0 导入导出（备用） |
+| 56 | [Project-PLATEAU/Data-Conversion-Manual-for-3D-City-Model](https://github.com/Project-PLATEAU/Data-Conversion-Manual-for-3D-City-Model) | 官方：用 FME 把 CityGML 转 FBX/OBJ（FME 要付费，只参考） |
 
 > 星数不多、但**跟我们做的事一模一样**的项目（真实东京的网页版、真实城市的动漫版）放在 `anime-tokyo/PRIOR_ART_WEB.md`，只在 Phase 6 参考。
 
 ---
 
 ## 8. 分工：Claude 指挥，3 个 Gemini 执行
+
+> 完整版（装哪些软件、Windows/Mac 的坑、派任务的话术模板、交付报告格式、验收清单、给用户报告的格式、额度管理）：
+> `anime-tokyo/guides/01_T3_ORCHESTRATION.md`。每个阶段的任务卡：`anime-tokyo/tasks/`。
 
 ### 8.1 在 T3 Code 里设置（用户到家后做一次）
 1. 安装 T3 Code（[说明](https://github.com/pingdotgg/t3code)），登录 Claude Code（`claude auth login`）。
@@ -342,7 +423,8 @@ Claude 在云端打不开 YouTube，以下是搜索到的，**还没看过、没
   检查结果（看渲染图、看改动），合并，跟用户沟通（中文）。**自己不做重的工作。**
 - **gemini-A（研究）**：看 YouTube 教程、读文章和 GitHub，写笔记，整理成「做法说明」。
 - **gemini-B（画面）**：在 Blender 里做画风，包括材质、灯光、天空、后期合成，以及「一张满意的图」。
-- **gemini-C（东京）**：数据，包括 PLATEAU、OpenStreetMap 下载和导入 Blender、建筑和街道、物件库、店铺资料。
+- **gemini-C（东京）**：数据，包括 PLATEAU、OpenStreetMap 下载和导入 Blender、建筑和街道、物件库、店铺资料；Phase 6 的网站和 Godot 项目。
+- 某个 Gemini 额度用完：Claude 把它的任务卡转给另一个，任务卡不用改。
 
 ### 8.3 每个任务的规则（写给 Gemini）
 1. 先读 `PLAN.md` §1、§2、§3，再读自己的任务卡。
@@ -360,14 +442,14 @@ Claude 在云端打不开 YouTube，以下是搜索到的，**还没看过、没
 
 ## 9. 阶段计划
 
-### Phase 0 · 准备（Claude 自己做，半小时）
+### Phase 0 · 准备（Claude 自己做，半小时到一小时）· 任务卡 `tasks/P0_setup.md`
 - 查电脑配置：操作系统、CPU、内存、有没有核显（Windows：`dxdiag` 或任务管理器；Mac：关于本机）。
 - 装 Blender 5.x，跑一次 `blender -b -P blender/tokyo_alley.py -- --preview --render test.png`，**记下用了多少时间**。
 - 试 EEVEE 能不能跑：同一个场景加 `--eevee`。
 - 设好 3 个 Gemini 实例（§8.1），把参考文件放进 `anime-tokyo/references/private/`。
 - **交付**：一段配置报告，加上测试图和渲染时间，告诉用户。
 
-### Phase 1 · 研究，三个 Gemini 同时做（1～2 天）
+### Phase 1 · 研究，三个 Gemini 同时做（1～2 天）· 任务卡 `tasks/P1A_*.md`、`P1B_*.md`、`P1C_*.md`
 - **gemini-A**：看完 §7.1 的视频，加上搜索到的其他视频。产出：
   - `anime-tokyo/research/YOUTUBE_NOTES.md`：每个视频一节，写步骤、参数、时间戳、跟参考图的相似度 1～5 分；
   - `anime-tokyo/research/LOOK_RECIPE.md`：综合成**一份做法说明**，包括灯光、材质、天空、后期，以及哪些必须用 EEVEE（要显卡）、哪些 Cycles 也能做。
@@ -379,7 +461,7 @@ Claude 在云端打不开 YouTube，以下是搜索到的，**还没看过、没
   - 用 Overpass 查询下载新宿的店铺资料，整理成 `anime-tokyo/data/shinjuku_shops_summary.md`：多少家、什么类型、前 50 个店名。
 - **验收**：三份笔记，加上信箱对比图和新宿白模截图，发给用户看。
 
-### Phase 2 · 一张图做到满意（⭐ 最重要，不过关不往下走）
+### Phase 2 · 一张图做到满意（⭐ 最重要，不过关不往下走）· 任务卡 `tasks/P2_hero_shot.md`
 - 选一个**真实的东京角落**，由用户决定。建议：
   - 新宿附近的平交道（用户喜欢电车，也是《天气之子》的地点之一）；
   - 思い出横丁的小巷；
@@ -390,23 +472,27 @@ Claude 在云端打不开 YouTube，以下是搜索到的，**还没看过、没
 - **验收：用户说「对，就是这个感觉」。** 然后把灯光、材质、合成整理成可以重复使用的「画风套件」
   （`blender/anime_look.py` 或一个 `.blend` 资源库）。
 
-### Phase 3 · 真实的新宿进 Blender
+### Phase 3 · 真实的新宿进 Blender · 任务卡 `tasks/P3_shinjuku_streets.md`
 - PLATEAU 新宿（先一个网格，再 3×3）→ 建筑套上画风套件的材质（按用途：住宅、商店、办公）→ 近处的街道用物件库补细节 → 店铺用 OSM 的名字做招牌（只有文字）。
 - 地标：新宿站、歌舞伎町一番街的门、新宿大ガード等，单独精细建模。
 - **验收**：在新宿真实的 5 个街角各渲染一张 1920×1080，跟地图和航拍照片核对位置；用户同意。
 
-### Phase 4 · 时间、季节、天气
+### Phase 4 · 时间、季节、天气 · 任务卡 `tasks/P4_time_season_weather.md`
 - 早上、下午、黄昏、夜晚 × 春、夏、秋、冬，加上雨、雪。先在 Phase 3 的一个街角做齐，再推广。
 - **验收**：同一个街角的对照表（例如 4 个时间 × 4 个季节，加上雨、雪），用户同意。
 
-### Phase 5 · 店铺室内
+### Phase 5 · 店铺室内 · 任务卡 `tasks/P5_interiors.md`
 - 先做两种：便利店、拉面店（最有东京感）。按 OSM 的店铺类型自动选模板，店名用真的（只有文字，不用 logo）。
 - **验收**：从街上走到门口，再到店里的三张图，用户同意。
 
-### Phase 6 · 网站：像游客一样走（画面都通过以后才做）
-- 6a：「360° 全景漫步」：沿着一条街每 5～10 米渲染一张全景图，每个时间各一套 → 用 Pannellum 做网页 → 可以往前走、切换时间、进店。
-- 6b（以后）：烘焙光影，导出 glTF，用 three.js 做可以自由走动的 3D 版。
-- **验收**：用户在自己的浏览器（电脑和手机）打开就能走。
+### Phase 6 · 像游客一样走：网站和游戏（画面都通过以后才做）
+- **6a · 360° 全景漫步网站**（任务卡 `tasks/P6A_tour_360.md`）：
+  - 先做一段 50m 的街（8 个点），白天和夜晚，用户试走；满意后扩到整条街、4 个时间；
+  - Pannellum 网页：往前走、转头、切换时间、进店；电脑和手机都能开。
+- **6b · Godot 自由走动版**（任务卡 `tasks/P6B_godot_walk.md`）：
+  - 6b-0 测试：P2 的那个街角烘焙光照 → Godot（Compatibility）→ **跟 Blender 渲染图并排比较** + 在用户电脑测帧数（目标 ≥ 30 fps）；
+  - 6b-1 一条街 + 时间切换 → 6b-2 进店 → 6b-3 季节天气 → 6b-4 3×3 网格街区加载 → 6b-5 发布网页版和桌面版（公开前问用户）。
+- **验收**：用户在自己的浏览器（电脑和手机）和电脑上打开就能走，说可以。
 
 ### Phase 7 · 扩大
 - 新宿做完，再往外做：代々木 → 涩谷 → 东京站 → 秋叶原……每一区都重复 Phase 3～6。
@@ -439,6 +525,10 @@ Claude 在云端打不开 YouTube，以下是搜索到的，**还没看过、没
   - 教程只学方法，不搬素材；
   - 参考图和购买的素材不能放进公开仓库。
 - **跑歪的风险**：每个 Phase 结束都要用户看图确认。用户说「不是这个感觉」时，回到 Phase 2 修画风。
+- **Godot 画面跟 Blender 不一样**：烘焙图的颜色空间、亮度超过 1 的部分、后期效果（Blender 合成器的东西不在烘焙图里）都可能造成差异 → 6b-0 先并排比较，调好再往下做。
+- **Godot 网页版太大**：GitHub 单个文件上限 100MB → 街区分开加载、贴图压缩；首次加载目标 < 100MB。
+- **PLATEAU 工具在 Blender 5.3 不能用**：转换工具首选独立程序（GIS Converter），不依赖 Blender 插件版本。
+- **云端打不开的网站**：mlit.go.jp、geospatial.jp、overpass-api.de、docs.godotengine.org 在云端都连不上，所以 PLATEAU 官方教程（TOPIC 8）的内容**还没读过**，P1C 的第一步就是读它们并补进 `04_PLATEAU_TO_BLENDER.md`。
 
 ---
 
@@ -452,4 +542,60 @@ Claude 在云端打不开 YouTube，以下是搜索到的，**还没看过、没
 - 车站室内地图：[travelvoice](https://www.travelvoice.jp/20180913-117056)
 - 《天气之子》地点：[rurubu](https://rurubu.jp/andmore/article/8333)、[tsunagujapan](https://www.tsunagujapan.com/zh-hans/tennkinoko-seitijunnrei/)、[Business Insider](https://www.businessinsider.jp/post-195692)
 - T3 Code：[仓库](https://github.com/pingdotgg/t3code)（支持 Claude Code、Antigravity；可以加多个实例对应多个账号；`delegate_task` 可以把任务派给别的 agent）
+- Godot 官方文档（从 [godot-docs](https://github.com/godotengine/godot-docs) 读的原文）：exporting_for_web、renderers、using_lightmap_gi、available_formats、node_type_customization；版本从 godotengine/godot 的 git tag 确认（4.8-stable）
+- PLATEAU GIS Converter：[README](https://github.com/MIERUNE/plateau-gis-converter)、[手册](https://project-plateau.github.io/PLATEAU-GIS-Converter/)；Plateau-Blender-Importer：[README](https://github.com/nneri-hin/Plateau-Blender-Importer)
 - Gemini CLI 无界面模式：[文档](https://geminicli.com/docs/cli/headless/)。注意：网页上提到免费版和 Google One 用户会改用 Antigravity CLI，以 T3 Code 里的 Antigravity 为准。
+
+---
+
+## 13. 文件地图（所有给 T3 用的文件）
+
+```
+PLAN.md                                  ← 总计划（本文件）
+blender/
+├── HANDOFF.md, README.md                ← Blender 项目说明、踩过的坑
+├── tokyo_*.py, dev/render_shot.py       ← 现有场景脚本
+└── previews/                            ← 旧预览图（用户喜欢 alley_*、crossing_*）
+anime-tokyo/
+├── guides/                              ← 说明书（怎么做）
+│   ├── 01_T3_ORCHESTRATION.md           ← T3 设置、派任务、验收、报告格式
+│   ├── 02_LOOK_GUIDE.md                 ← 画风：灯光、材质、天空、后期的数值
+│   ├── 03_CPU_RENDERING.md              ← 没有显卡怎么渲染、排队脚本
+│   ├── 04_PLATEAU_TO_BLENDER.md         ← 真实东京进 Blender
+│   ├── 05_GODOT_PIPELINE.md             ← Godot 游戏和网页（核对过官方文档）
+│   ├── 06_INTERIORS.md                  ← 店铺室内
+│   ├── 07_TOUR_360.md                   ← 360° 全景漫步网站
+│   └── 08_TIME_SEASON_WEATHER.md        ← 时间、季节、天气
+├── tasks/                               ← 任务卡（派给 Gemini）
+│   ├── README.md                        ← 一览表、卡的格式
+│   ├── P0_setup.md … P6B_godot_walk.md
+├── DATA_SOURCES.md                      ← 数据来源和版权
+├── PRIOR_ART_WEB.md                     ← 网页版参考项目
+├── scripts/
+│   ├── meshcode.py                      ← 经纬度 ↔ PLATEAU 网格编号（已测试）
+│   └── overpass/shinjuku_shops.overpassql
+├── data/places/weathering_with_you.json
+├── references/private/                  ← 参考图（不提交，.gitignore）
+├── data/raw/                            ← 原始数据（不提交）
+└── research/videos/                     ← 下载的视频、字幕（不提交）
+```
+
+---
+
+## 14. 进度表（Claude 每次合并后更新）
+
+| 阶段 | 状态 | 日期 | 备注 |
+|---|---|---|---|
+| 旧工作：小巷、平交道、5 个镜头 | ✅ 完成 | 12-13 之前 | 用户最喜欢平交道和小巷 |
+| 旧工作：动画 | ⏹ 停止 | 12-13 | 用户不要视频 |
+| 计划：PLAN.md + guides + tasks | ✅ 完成 | 12-13 | 云端写的，到家后开始执行 |
+| P0 准备 | ⬜ 未开始 | | |
+| P1A YouTube 研究 | ⬜ | | |
+| P1B 信箱的光 | ⬜ | | |
+| P1C PLATEAU 新宿 | ⬜ | | |
+| P2 一张满意的图 ⭐ | ⬜ | | |
+| P3 新宿 5 个街角 | ⬜ | | |
+| P4 时间季节天气 | ⬜ | | |
+| P5 店铺室内 | ⬜ | | |
+| P6A 360° 网站 | ⬜ | | |
+| P6B Godot | ⬜ | | |
