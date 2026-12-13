@@ -800,15 +800,382 @@ def stickers(mb, origin, u, v, rng, count=6):
                  mat(f"Sticker_{POSTER_COLS.index(c)}", (c[0] * 0.9, c[1] * 0.9, c[2] * 0.88), 0.6), thick=0.001)
 
 
-def block_wall(mb, p0, p1, height, rng, top_cap=True):
+def block_wall(mb, p0, p1, height, rng, top_cap=True, material=None):
     """ブロック塀：住宅区的水泥砖围墙（会配合院子里的树一起用）。"""
     p0, p1 = Vector(p0), Vector(p1)
     d = (p1 - p0)
     L = d.length
     d.normalize()
     m = Matrix((d, Z.cross(d), Z)).transposed()
-    blk = mat("Block_Wall", (0.62, 0.61, 0.58), 0.9)
+    blk = material or mat("Block_Wall", (0.62, 0.61, 0.58), 0.9)
     mb.obox(tuple((p0 + p1) / 2 + Z * height / 2), (L, 0.15, height), blk, m)
     if top_cap:
         mb.obox(tuple((p0 + p1) / 2 + Z * (height + 0.03)), (L + 0.02, 0.19, 0.06),
                 mat("Block_Cap", (0.7, 0.69, 0.66), 0.8), m)
+
+
+# ---------------------------------------------------------------------------
+# 条纹材质（踏切的黄黑条纹、红白条纹……）
+# ---------------------------------------------------------------------------
+def stripe_mat(name, c1, c2, scale=4.0, direction="DIAGONAL", rough=0.45):
+    name = "P_" + name
+    m = bpy.data.materials.get(name)
+    if m:
+        return m
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    n, l = nt.nodes, nt.links
+    b = n.get("Principled BSDF")
+    tc = n.new("ShaderNodeTexCoord")
+    wv = n.new("ShaderNodeTexWave"); wv.wave_type = "BANDS"; wv.bands_direction = direction
+    wv.wave_profile = "SAW"
+    wv.inputs["Scale"].default_value = scale
+    l.new(tc.outputs["Object"], wv.inputs["Vector"])
+    cr = n.new("ShaderNodeValToRGB"); cr.color_ramp.interpolation = "CONSTANT"
+    cr.color_ramp.elements[0].color = (*c1, 1)
+    cr.color_ramp.elements[1].position = 0.5
+    cr.color_ramp.elements[1].color = (*c2, 1)
+    l.new(wv.outputs["Fac"], cr.inputs[0])
+    l.new(cr.outputs[0], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = rough
+    m.diffuse_color = (*c1, 1)
+    return m
+
+
+# ---------------------------------------------------------------------------
+# 电线（曲线物体）
+# ---------------------------------------------------------------------------
+class Wires:
+    """很多下垂的电线合成一个曲线物体。"""
+    def __init__(self, name, radius=0.012):
+        self.cu = bpy.data.curves.new(name, "CURVE")
+        self.cu.dimensions = "3D"
+        self.cu.bevel_depth = radius
+        self.cu.bevel_resolution = 1
+        self.name = name
+
+    def add(self, p0, p1, sag, n=24):
+        p0, p1 = Vector(p0), Vector(p1)
+        sp = self.cu.splines.new("POLY"); sp.points.add(n - 1)
+        for i in range(n):
+            t = i / (n - 1)
+            p = p0.lerp(p1, t); p.z -= sag * 4 * t * (1 - t)
+            sp.points[i].co = (p.x, p.y, p.z, 1)
+
+    def build(self, coll, material=None):
+        self.cu.materials.append(material or mat("Wire", (0.02, 0.02, 0.02), 0.5))
+        ob = bpy.data.objects.new(self.name, self.cu)
+        coll.objects.link(ob)
+        return ob
+
+
+def utility_pole(mb, base, rng, arm_dir=(1, 0, 0), transformer=None, lamp=False):
+    """
+    电线杆：水泥杆 + 两层横担 + 绝缘子 + 变压器 + 脚踏钉 + 广告牌。
+    返回挂电线的点（世界坐标）列表，给 Wires 用。
+    """
+    base = Vector(base)
+    ax = Vector(arm_dir).normalized()
+    side = Z.cross(ax).normalized()
+    pole = mat("Pole_Concrete", (0.62, 0.61, 0.58), 0.8)
+    steel = mat("Steel_Dark", (0.25, 0.25, 0.27), 0.4, 0.7)
+    white = mat("Insulator", (0.92, 0.92, 0.9), 0.3)
+    mb.cyl(tuple(base), 0.19, 12.0, pole, seg=14, r2=0.12)
+    m = Matrix((ax, side, Z)).transposed()
+    pts = []
+    for hz, wd, offs in ((10.2, 1.9, (-0.8, -0.3, 0.3, 0.8)), (11.0, 1.5, (-0.6, 0.0, 0.6))):
+        mb.obox(tuple(base + Z * hz), (wd, 0.1, 0.1), steel, m)
+        for o in offs:
+            p = base + ax * o + Z * (hz + 0.08)
+            mb.cyl(tuple(p - Z * 0.03), 0.045, 0.14, white, seg=8)
+            pts.append(p + Z * 0.1)
+    if transformer if transformer is not None else rng.random() < 0.6:
+        tr = mat("Transformer", (0.6, 0.62, 0.64), 0.4, 0.3)
+        for s in (-1, 1):
+            mb.cyl(tuple(base + ax * (0.48 * s) + Z * 7.4), 0.33, 1.0, tr, seg=14)
+        mb.obox(tuple(base + Z * 7.35), (1.4, 0.12, 0.1), steel, m)
+    for k in range(10):
+        mb.obox(tuple(base + side * (0.22 if k % 2 else -0.22) + Z * (2.5 + k * 0.45)), (0.03, 0.18, 0.03), steel, m)
+    lower = [base + ax * 0.25 + Z * 6.9, base - ax * 0.2 + Z * 6.6, base + ax * 0.25 + Z * 6.3]
+    for p in lower:
+        mb.obox(tuple(p), (0.12, 0.12, 0.08), steel, m)
+    pts += lower
+    # 电线杆广告（蓝底白字那种）
+    c = rng.choice(((0.1, 0.25, 0.6), (0.85, 0.85, 0.82), (0.75, 0.1, 0.1), (0.95, 0.75, 0.1)))
+    mb.panel(base - side * 0.2 + ax * 0.0 - side * 0.0 + Z * 1.7 + (-ax) * 0.17,
+             side * 0.4, Z * 0.75, mat(f"PoleAd_{int(c[0]*9)}{int(c[2]*9)}", c, 0.5), thick=0.01)
+    if lamp:
+        lm = mat("Lamp_Glow", (1.0, 0.88, 0.7), 0.5, emit=3.0)
+        mb.obox(tuple(base + ax * 0.6 + Z * 5.5), (1.2, 0.05, 0.05), steel, m)
+        mb.obox(tuple(base + ax * 1.2 + Z * 5.42), (0.45, 0.18, 0.08), lm, m)
+    return pts
+
+
+# ---------------------------------------------------------------------------
+# 住宅
+# ---------------------------------------------------------------------------
+WALL_COLS = [(0.88, 0.85, 0.78), (0.92, 0.92, 0.9), (0.78, 0.74, 0.66), (0.66, 0.62, 0.56),
+             (0.8, 0.82, 0.84), (0.72, 0.58, 0.46), (0.86, 0.8, 0.7)]
+ROOF_COLS = [(0.22, 0.24, 0.27), (0.35, 0.22, 0.16), (0.18, 0.26, 0.38), (0.4, 0.4, 0.42), (0.28, 0.3, 0.25)]
+
+
+def house(mb, origin, facing, rng, w=None, d=None, floors=2, wall_mat=None):
+    """
+    日本独栋住宅：两层、坡屋顶、窗框、雨户箱、小阳台晒衣服、空调外机、门灯、信箱。
+    origin：正面墙的中点（地面），facing：正面朝向（水平单位向量）
+    返回 (宽, 深, 高)。
+    """
+    w = w or rng.uniform(6.5, 9.0)
+    d = d or rng.uniform(7.0, 9.5)
+    fh = 2.8
+    H = floors * fh + 0.3
+    f = Vector(facing).normalized()
+    sv = Z.cross(f).normalized()                       # 正面的横方向
+    o = mb.mark()
+    # ---- 在局部坐标里建：正面在 x=0，朝 -x；宽度沿 y；往 +x 是房子里面 ----
+    wall = wall_mat or mat(f"House_Wall_{rng.randrange(len(WALL_COLS))}", rng.choice(WALL_COLS), 0.8)
+    roof_m = mat(f"Roof_{rng.randrange(len(ROOF_COLS))}", rng.choice(ROOF_COLS), 0.6)
+    frame = mat("Frame_Alu", (0.6, 0.61, 0.62), 0.35, 0.8)
+    glass = mat("Glass_House", (0.1, 0.14, 0.2), 0.05, 0.6)
+    lit = mat("Glass_HouseLit", (1.0, 0.8, 0.55), 0.3, emit=1.2)
+    dark = mat("Dark_Metal", (0.12, 0.12, 0.13), 0.4, 0.6)
+    white = mat("White_Trim", (0.92, 0.92, 0.9), 0.5)
+    mb.box((d / 2, 0, 0.15), (d + 0.1, w + 0.1, 0.3), mat("Foundation", (0.55, 0.55, 0.53), 0.9))
+    mb.box((d / 2, 0, H / 2 + 0.15), (d, w, H - 0.3), wall)
+    # 坡屋顶（屋脊沿 y 或沿 x）
+    ov = 0.45
+    ridge_y = rng.random() < 0.6
+    rh = (d if ridge_y else w) * 0.22
+    x0, x1, y0, y1 = -ov, d + ov, -w / 2 - ov, w / 2 + ov
+    vb = len(mb.v)
+    if ridge_y:
+        mb.v += [(x0, y0, H), (x1, y0, H), (x1, y1, H), (x0, y1, H), (d / 2, y0, H + rh), (d / 2, y1, H + rh)]
+        faces = [(0, 3, 5, 4), (1, 4, 5, 2), (0, 4, 1), (3, 2, 5), (0, 1, 2, 3)]
+    else:
+        mb.v += [(x0, y0, H), (x1, y0, H), (x1, y1, H), (x0, y1, H), (x0, 0, H + rh), (x1, 0, H + rh)]
+        faces = [(0, 4, 5, 1), (3, 2, 5, 4), (0, 3, 4), (1, 5, 2), (0, 1, 2, 3)]
+    mi = mb._mi(roof_m)
+    for fc in faces:
+        mb.f.append(tuple(vb + i for i in fc)); mb.fm.append(mi)
+    if ridge_y:                                         # 山墙填满
+        for yy in (-w / 2, w / 2):
+            vb = len(mb.v)
+            mb.v += [(0, yy, H), (d, yy, H), (d / 2, yy, H + rh * 0.95)]
+            mb.f.append((vb, vb + 1, vb + 2) if yy > 0 else (vb, vb + 2, vb + 1)); mb.fm.append(mb._mi(wall))
+    else:
+        for xx in (0, d):
+            vb = len(mb.v)
+            mb.v += [(xx, -w / 2, H), (xx, w / 2, H), (xx, 0, H + rh * 0.95)]
+            mb.f.append((vb, vb + 2, vb + 1) if xx == 0 else (vb, vb + 1, vb + 2)); mb.fm.append(mb._mi(wall))
+    mb.box((-0.1, 0, H + 0.02), (0.25, w + 0.9, 0.06), white)          # 檐口
+    # 窗
+    for fl in range(floors):
+        z0 = 0.3 + fl * fh
+        n_w = 2 if w < 8 else 3
+        for k in range(n_w):
+            yc = -w / 2 + w * (k + 0.5) / n_w
+            if fl == 0 and k == 0:                      # 一楼左边是玄关
+                mb.box((-0.03, yc, 1.1 + 0.15), (0.08, 1.0, 2.1), mat("Door_Wood", (0.42, 0.3, 0.2), 0.6))
+                mb.box((-0.6, yc, 2.45), (1.2, 1.4, 0.08), white)          # 雨棚
+                mb.box((-0.06, yc + 0.7, 2.0), (0.08, 0.15, 0.15), mat("Porch_Lamp", (1.0, 0.85, 0.6), 0.4, emit=2.0))
+                continue
+            big = fl > 0 and k == n_w - 1 and rng.random() < 0.7     # 二楼通往阳台的落地窗
+            ww, wh = (1.7, 1.9) if big else (1.4, 1.1)
+            wz = z0 + (0.1 if big else 0.95)
+            g = lit if rng.random() < 0.08 else glass
+            mb.box((-0.02, yc, wz + wh / 2), (0.04, ww, wh), g)
+            t = 0.05
+            for (oy, oz, sy, sz) in ((0, wh / 2, ww + t, t), (0, -wh / 2, ww + t, t), (-ww / 2, 0, t, wh),
+                                     (ww / 2, 0, t, wh), (0, 0, 0.03, wh)):
+                mb.box((-0.04, yc + oy, wz + wh / 2 + oz), (0.06, sy, sz), frame)
+            mb.box((-0.12, yc + ww / 2 + 0.25, wz + wh + 0.15), (0.2, 0.5, 0.25), frame)   # 雨户箱
+            if big:                                     # 阳台 + 晒衣服
+                mb.box((-0.5, yc, z0 + 0.05), (1.0, ww + 1.0, 0.1), white)
+                mb.box((-0.98, yc, z0 + 0.6), (0.04, ww + 1.0, 1.0), mat("Rail_House", (0.75, 0.75, 0.72), 0.4, 0.5))
+                if rng.random() < 0.6:
+                    mb.box((-0.6, yc, z0 + 2.0), (0.03, ww + 0.6, 0.03), frame)
+                    for j in range(rng.randint(2, 5)):
+                        c = rng.choice(((0.9, 0.9, 0.88), (0.3, 0.45, 0.75), (0.85, 0.5, 0.5), (0.95, 0.85, 0.4)))
+                        mb.box((-0.6, yc - ww / 2 + 0.3 + j * 0.35, z0 + 1.65),
+                               (0.02, 0.28, rng.uniform(0.4, 0.7)), mat(f"Cloth_{int(c[0]*9)}{int(c[2]*9)}", c, 0.9))
+            elif fl == 0:
+                mb.box((-0.08, yc, wz - 0.03), (0.12, ww + 0.1, 0.04), white)
+    # 空调外机、燃气表、排水管
+    ac = mat("AC_Unit_P", (0.82, 0.82, 0.78), 0.45)
+    mb.box((-0.25, w / 2 - 0.6, 0.6), (0.3, 0.8, 0.56), ac)
+    mb.cyl((-0.41, w / 2 - 0.6, 0.6), 0.19, 0.01, dark, seg=14, axis="X")
+    mb.cyl((-0.06, -w / 2 + 0.1, 0), 0.04, H, mat("Pipe_P", (0.7, 0.7, 0.67), 0.5), seg=8)
+    mb.box((-0.08, w / 2 - 0.2, 1.4), (0.15, 0.3, 0.45), mat("Meter", (0.75, 0.75, 0.72), 0.5))
+    # 变换到世界
+    rot = Matrix((-f, -sv, Z)).transposed()
+    mb.transform(o, Matrix.Translation(Vector(origin)) @ rot.to_4x4())
+    return w, d, H + rh
+
+
+# ---------------------------------------------------------------------------
+# 铁路：轨道、平交道（踏切）、电车线杆、电车
+# ---------------------------------------------------------------------------
+def track(mb, y, x0, x1, rng, gauge=1.067, road=None):
+    """一条轨道（沿 X）：道砟 + 枕木 + 钢轨。road=(xa, xb) 是平交道的范围（铺板代替道砟）。"""
+    ballast = mat("Ballast", (0.42, 0.4, 0.38), 1.0)
+    sleeper = mat("Sleeper", (0.55, 0.54, 0.5), 0.9)
+    rail = mat("Rail", (0.45, 0.42, 0.4), 0.35, 0.9)
+    deck = mat("Crossing_Deck", (0.2, 0.2, 0.21), 0.8)
+    L = x1 - x0
+    mb.box(((x0 + x1) / 2, y, 0.08), (L, 3.2, 0.16), ballast)
+    x = x0
+    while x < x1:
+        if not (road and road[0] - 0.3 < x < road[1] + 0.3):
+            mb.box((x, y, 0.19), (0.2, 2.1, 0.08), sleeper)
+        x += 0.6
+    for s in (-1, 1):
+        mb.box(((x0 + x1) / 2, y + s * gauge / 2, 0.29), (L, 0.07, 0.13), rail)
+    if road:
+        mb.box(((road[0] + road[1]) / 2, y, 0.2), (road[1] - road[0], 3.0, 0.2), deck)
+
+
+def crossing_signal(mb, base, facing, rng, gate_len=4.0, lit_left=True, gate_down=True):
+    """
+    踏切警报机 + 遮断机：黄黑条纹的杆、×形的踏切标志、两个红灯、警报器、
+    方向指示，和放下来的黄黑条纹栏杆。facing：面向来车的方向（道路方向）
+    """
+    base, f = Vector(base), Vector(facing).normalized()
+    sv = Z.cross(f).normalized()
+    stripe = stripe_mat("Crossing_Stripe", (0.95, 0.75, 0.05), (0.05, 0.05, 0.05), scale=2.2, direction="Z")
+    arm_m = stripe_mat("Gate_Stripe", (0.95, 0.75, 0.05), (0.05, 0.05, 0.05), scale=1.2, direction="DIAGONAL")
+    black = mat("Black_Gloss", (0.03, 0.03, 0.03), 0.3)
+    red_on = mat("Signal_Red_On", (1.0, 0.08, 0.04), 0.3, emit=25.0)
+    red_off = mat("Signal_Red_Off", (0.25, 0.03, 0.03), 0.3)
+    white = mat("Signal_White", (0.92, 0.92, 0.9), 0.4)
+    m = Matrix((sv, f, Z)).transposed()
+    mb.cyl(tuple(base), 0.08, 3.6, stripe, seg=12)
+    mb.cyl(tuple(base), 0.16, 0.25, mat("Concrete_Base", (0.6, 0.6, 0.58), 0.9), seg=12)
+    # ×形标志
+    for ang in (45, -45):
+        mb.obox(tuple(base + Z * 3.25 + f * 0.1), (1.0, 0.03, 0.17),
+                stripe_mat("Crossbuck", (0.95, 0.75, 0.05), (0.05, 0.05, 0.05), scale=6.0, direction="X"),
+                m @ Matrix.Rotation(math.radians(ang), 3, "Y"))
+    # 红灯（左右两个，交替闪）
+    mb.obox(tuple(base + Z * 2.55 + f * 0.1), (1.1, 0.06, 0.1), black, m)
+    for s, on in ((-1, lit_left), (1, not lit_left)):
+        c = base + sv * (0.45 * s) + Z * 2.55 + f * 0.16
+        mb.obox(tuple(c), (0.42, 0.04, 0.42), black, m)                        # 背板
+        o = mb.mark()
+        mb.cyl((0, 0, 0), 0.13, 0.05, red_on if on else red_off, seg=16)
+        mb.cyl((0, 0.0, 0.05), 0.17, 0.12, black, seg=16, r2=0.17)            # 遮光罩（简化）
+        mb.transform(o, Matrix.Translation(c + f * 0.02) @ (m @ Matrix.Rotation(math.radians(-90), 3, "X")).to_4x4())
+    mb.obox(tuple(base + Z * 2.05 + f * 0.12), (0.5, 0.04, 0.22), white, m)     # 方向指示器
+    mb.cyl(tuple(base + Z * 3.75), 0.13, 0.18, black, seg=12)                 # 警报器
+    if gate_len > 0:
+        gb = base + sv * 0.35
+        mb.obox(tuple(gb + Z * 0.55), (0.4, 0.35, 1.1), mat("Gate_Box", (0.85, 0.85, 0.82), 0.4), m)
+        if gate_down:
+            mb.obox(tuple(gb + sv * (gate_len / 2) + Z * 0.95), (gate_len, 0.06, 0.06), arm_m, m)
+            for k in range(int(gate_len / 0.5)):                              # 下面垂的小帘子
+                mb.obox(tuple(gb + sv * (0.4 + k * 0.5) + Z * 0.8), (0.02, 0.02, 0.28), arm_m, m)
+        else:
+            mb.obox(tuple(gb + Z * (0.95 + gate_len / 2)), (0.06, 0.06, gate_len), arm_m, m)
+
+
+def catenary_pole(mb, base, span, rng):
+    """电车线杆：两根钢柱 + 横梁，跨过铁轨（span 沿 Y）。返回挂接触网的高度点。"""
+    base = Vector(base)
+    steel = mat("Catenary_Steel", (0.5, 0.52, 0.5), 0.45, 0.7)
+    for s in (0, 1):
+        p = base + Vector((0, s * span, 0))
+        mb.box(tuple(p + Z * 4.0), (0.3, 0.3, 8.0), steel)
+        for k in range(8):                                  # 桁架感
+            mb.box(tuple(p + Z * (0.5 + k)), (0.32, 0.32, 0.04), steel)
+    mb.box(tuple(base + Vector((0, span / 2, 7.6))), (0.25, span + 0.3, 0.35), steel)
+    mb.box(tuple(base + Vector((0, span / 2, 7.2))), (0.08, span, 0.08), steel)
+    return base.z + 6.9
+
+
+TRAIN_LIVERIES = {
+    "sky": ((0.2, 0.6, 0.9), (0.85, 0.86, 0.88)),
+    "orange": ((0.95, 0.45, 0.1), (0.85, 0.86, 0.88)),
+    "green": ((0.35, 0.7, 0.3), (0.85, 0.86, 0.88)),
+    "cream": ((0.75, 0.15, 0.2), (0.93, 0.9, 0.82)),
+}
+
+
+def train_car(mb, origin, rng, length=20.0, livery="sky", cab=None, pantograph=False, lit=True):
+    """
+    通勤电车的一节车厢（沿 +X）：不锈钢车身 + 色带 + 车窗 + 4 扇门 + 屋顶空调 + 转向架。
+    origin：车厢前端中心（轨面高度）。cab："front"/"back"/None 驾驶室在哪头
+    """
+    stripe_c, body_c = TRAIN_LIVERIES[livery]
+    body = mat(f"Train_Body_{livery}", body_c, 0.3, 0.75)
+    stripe = mat(f"Train_Stripe_{livery}", stripe_c, 0.35, 0.2)
+    win = mat("Train_Window_Lit" if lit else "Train_Window", (0.55, 0.62, 0.65) if lit else (0.06, 0.08, 0.1),
+              0.05, 0.3, emit=0.8 if lit else 0.0)
+    dark = mat("Train_Under", (0.08, 0.08, 0.09), 0.6, 0.4)
+    roof = mat("Train_Roof", (0.4, 0.42, 0.44), 0.6, 0.3)
+    door = mat(f"Train_Door_{livery}", (body_c[0] * 0.92, body_c[1] * 0.92, body_c[2] * 0.92), 0.3, 0.75)
+    o = mb.mark()
+    W, H0, H1 = 2.9, 1.15, 4.0
+    L = length
+    mb.box((L / 2, 0, (H0 + H1) / 2), (L, W, H1 - H0), body)
+    mb.box((L / 2, 0, H1 + 0.08), (L - 0.4, W - 0.3, 0.18), roof)
+    for side in (-1, 1):
+        yy = side * (W / 2 + 0.005)
+        mb.box((L / 2, yy, 1.95), (L, 0.02, 0.16), stripe)                   # 腰带
+        mb.box((L / 2, yy, 3.75), (L, 0.02, 0.07), stripe)                   # 上面细带
+        doors = [L * (k + 0.5) / 4 for k in range(4)]
+        for dx in doors:                                                     # 门
+            mb.box((dx, yy * 1.002, 2.4), (1.3, 0.025, 2.0), door)
+            for s2 in (-1, 1):
+                mb.box((dx + s2 * 0.32, yy * 1.004, 2.85), (0.45, 0.02, 0.85), win)
+        for a, b in zip([0.3] + [d + 0.85 for d in doors], [d - 0.85 for d in doors] + [L - 0.3]):
+            if b - a > 0.5:                                                  # 车窗
+                mb.box(((a + b) / 2, yy * 1.004, 2.8), (b - a - 0.2, 0.02, 1.0), win)
+    for k in range(2):                                                       # 屋顶空调
+        mb.box((L * (0.3 + 0.4 * k), 0, H1 + 0.35), (2.6, 1.8, 0.4), roof)
+    if pantograph:
+        pm = mat("Pantograph", (0.25, 0.25, 0.27), 0.4, 0.7)
+        px = L * 0.5
+        mb.box((px, 0, H1 + 0.3), (1.2, 1.2, 0.15), pm)
+        mb.tube((px - 0.5, 0, H1 + 0.35), (px + 0.2, 0, H1 + 1.4), 0.03, 0.03, pm, seg=5)
+        mb.tube((px + 0.2, 0, H1 + 1.4), (px - 0.2, 0, H1 + 2.0), 0.03, 0.03, pm, seg=5)
+        mb.box((px - 0.2, 0, H1 + 2.02), (0.1, 1.6, 0.05), pm)
+    mb.box((L / 2, 0, 0.85), (L - 1.0, W - 0.2, 0.6), dark)                  # 车底设备
+    for bx in (2.5, L - 2.5):                                                # 转向架
+        mb.box((bx, 0, 0.55), (2.6, 2.2, 0.35), dark)
+        for wx in (-0.95, 0.95):
+            for s in (-1, 1):
+                mb.cyl((bx + wx, s * 0.62, 0.43), 0.43, 0.12, dark, seg=14, axis="Y")
+    if cab:
+        ex = 0.0 if cab == "front" else L
+        sg = -1 if cab == "front" else 1
+        mb.box((ex + sg * 0.02, 0, 3.0), (0.03, W - 0.4, 1.1), win)          # 驾驶室窗
+        mb.box((ex + sg * 0.03, 0, 1.95), (0.03, W, 0.16), stripe)
+        hl = mat("Headlight", (1.0, 0.97, 0.9), 0.3, emit=12.0)
+        for s in (-1, 1):
+            mb.box((ex + sg * 0.03, s * 1.0, 1.6), (0.04, 0.35, 0.18), hl)
+    else:                                                                    # 连接处
+        mb.box((L + 0.3, 0, 2.4), (0.6, 1.4, 2.4), dark)
+    mb.transform(o, Matrix.Translation(Vector(origin)))
+
+
+def small_car(mb, base, yaw_deg, rng, color=None):
+    """路边停的小车（轻自动车风格的方盒子车，原创造型）。"""
+    color = color or rng.choice(((0.92, 0.92, 0.9), (0.15, 0.15, 0.17), (0.6, 0.65, 0.7),
+                                 (0.75, 0.2, 0.15), (0.85, 0.8, 0.6), (0.3, 0.45, 0.6)))
+    body = mat(f"Car_{int(color[0]*9)}{int(color[1]*9)}{int(color[2]*9)}", color, 0.25, 0.5)
+    glass = mat("Car_Glass", (0.06, 0.08, 0.1), 0.05, 0.5)
+    tire = mat("Tire", (0.03, 0.03, 0.03), 0.8)
+    steel = mat("Steel", (0.6, 0.6, 0.62), 0.3, 0.9)
+    o = mb.mark()
+    mb.box((0, 0, 0.55), (1.45, 3.35, 0.65), body)                           # 下车身（长 3.4 宽 1.48）
+    mb.box((0, -0.15, 1.2), (1.38, 2.3, 0.7), body)                          # 车厢
+    mb.box((0, -0.15, 1.22), (1.4, 2.0, 0.5), glass)                         # 侧窗
+    mb.obox((0, 1.02, 1.15), (1.3, 0.03, 0.62), glass, Matrix.Rotation(math.radians(-25), 3, "X"))
+    for (x, y) in ((-0.62, 1.1), (0.62, 1.1), (-0.62, -1.1), (0.62, -1.1)):
+        mb.cyl((x - 0.08 * (1 if x > 0 else -1), y, 0.3), 0.3, 0.16, tire, seg=14, axis="X")
+        mb.cyl((x + 0.04 * (1 if x > 0 else -1) - (0.08 if x > 0 else -0.08), y, 0.3), 0.18, 0.165, steel, seg=10, axis="X")
+    hl = mat("Car_Light", (0.95, 0.95, 0.9), 0.3)
+    for s in (-1, 1):
+        mb.box((s * 0.5, 1.68, 0.7), (0.3, 0.03, 0.15), hl)
+        mb.box((s * 0.55, -1.68, 0.75), (0.2, 0.03, 0.2), mat("Tail_Light", (0.7, 0.05, 0.05), 0.3))
+    mb.transform(o, Matrix.Translation(Vector(base)) @ rot_z(yaw_deg).to_4x4())

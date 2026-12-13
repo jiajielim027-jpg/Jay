@@ -28,12 +28,14 @@ import math
 import os
 import random
 import sys
-from mathutils import Vector
+from mathutils import Vector, Matrix
 
 # ---------------------------------------------------------------------------
 # 可调参数
 # ---------------------------------------------------------------------------
 TIME_OF_DAY = "DAY"        # "DAY"：蓝天积云（天气之子 / 铃芽）  "DUSK"：晚霞（你的名字）
+                           # "MORNING"：清晨薄雾  "NIGHT"：夜晚（自动贩卖机和招牌的光）
+                           # "RAIN"：雨天（湿路面倒影，言叶之庭）  "SNOW"：下雪（秒速五厘米）
 SEED = 11                  # 换个数字就是另一条街
 ALLEY_LENGTH = 120.0
 ROAD_HALF = 3.0            # 路宽一半（东京小巷 5~6 米）
@@ -52,12 +54,39 @@ SUN_BEAMS = True           # 光束（CG DASH 的 light rays 层）
 SKY_IMAGE = ""             # 手绘天空图片路径（例如 AnimeHallway 的 Background.jpeg）；留空用程序化天空
 FONT_PATH = ""             # 日文字体路径；留空会自动在系统里找
 
+# 时间和天气。每个预设决定：太阳、天空、雾、灯光、地面湿不湿、下雨/下雪、调色
+#   lights：0 = 白天不开灯，1 = 招牌、路灯、窗户全亮
+#   sky_light：天空光（环境光）强度，越低阴影越深
+#   wet：路面湿的程度（积水反光），precip：降水 "rain" / "snow"
 PRESETS = {
-    "DAY": dict(sun_elev=46.0, sun_az=-24.0, sun_str=6.5, sun_col=(1.0, 0.9, 0.76),
-                fog=0.0005, fog_col=(0.7, 0.82, 1.0), lit_windows=0.06, exposure=-0.1),
-    "DUSK": dict(sun_elev=11.0, sun_az=-42.0, sun_str=9.0, sun_col=(1.0, 0.58, 0.3),
-                 fog=0.0009, fog_col=(1.0, 0.8, 0.7), lit_windows=0.4, exposure=0.0),
+    "DAY": dict(sky="day", sun_elev=46.0, sun_az=-24.0, sun_str=6.5, sun_col=(1.0, 0.9, 0.76),
+                fog_col=(0.7, 0.82, 1.0), mist=0.45, lit_windows=0.06, lights=0.0, exposure=-0.1,
+                sky_light=0.55, glow_col=(1.0, 0.95, 0.85), beams=1.2,
+                grade=((0.97, 0.99, 1.04), (1.0, 1.0, 1.01), (1.04, 1.01, 0.96))),
+    "MORNING": dict(sky="morning", sun_elev=16.0, sun_az=-6.0, sun_str=8.0, sun_col=(1.0, 0.84, 0.66),
+                    fog_col=(0.95, 0.9, 0.88), mist=0.7, lit_windows=0.05, lights=0.0, exposure=0.35,
+                    sky_light=1.0, glow_col=(1.0, 0.9, 0.78), beams=0.9,
+                    grade=((0.98, 1.0, 1.05), (1.0, 1.0, 1.02), (1.03, 1.01, 0.97))),
+    "DUSK": dict(sky="dusk", sun_elev=11.0, sun_az=-42.0, sun_str=9.0, sun_col=(1.0, 0.58, 0.3),
+                 fog_col=(1.0, 0.8, 0.7), mist=0.45, lit_windows=0.4, lights=1.0, exposure=0.0,
+                 sky_light=0.6, glow_col=(1.0, 0.7, 0.45), beams=1.8,
+                 grade=((0.97, 0.95, 1.06), (0.99, 1.0, 1.02), (1.08, 1.0, 0.9))),
+    "NIGHT": dict(sky="night", sun_elev=38.0, sun_az=35.0, sun_str=0.12, sun_col=(0.55, 0.68, 1.0),
+                  fog_col=(0.1, 0.12, 0.25), mist=0.4, lit_windows=0.55, lights=1.0, exposure=-1.1,
+                  sky_light=0.4, glow_col=(1.0, 0.72, 0.45), beams=None, night=True, rim=False,
+                  grade=((0.93, 0.96, 1.12), (0.97, 1.0, 1.06), (1.04, 0.98, 0.94))),
+    "RAIN": dict(sky="overcast", sun_elev=55.0, sun_az=-20.0, sun_str=0.9, sun_col=(0.9, 0.95, 1.0),
+                 sun_angle=35.0, fog_col=(0.72, 0.78, 0.84), mist=0.6, lit_windows=0.3, lights=0.7,
+                 exposure=0.15, sky_light=1.25, glow_col=(0.9, 0.95, 1.0), beams=None, wet=1.0,
+                 precip="rain", night=True,
+                 grade=((0.97, 1.0, 1.03), (1.0, 1.0, 1.02), (0.98, 1.01, 1.02))),
+    "SNOW": dict(sky="snow", sun_elev=55.0, sun_az=-20.0, sun_str=0.8, sun_col=(0.95, 0.97, 1.0),
+                 sun_angle=35.0, fog_col=(0.86, 0.89, 0.94), mist=0.7, lit_windows=0.35, lights=0.7,
+                 exposure=0.2, sky_light=1.3, glow_col=(1.0, 0.95, 0.9), beams=None, wet=0.45,
+                 precip="snow", night=True,
+                 grade=((0.98, 1.0, 1.04), (1.0, 1.0, 1.02), (1.0, 1.0, 1.02))),
 }
+MODES = tuple(PRESETS)
 
 SHOP_NAMES = ["喫茶 さくら", "ラーメン", "居酒屋", "薬局", "クリーニング", "不動産",
               "コインランドリー", "美容室", "焼肉", "酒", "中華料理", "寿司",
@@ -274,7 +303,7 @@ def glass_mat(name, tint, lit=0.0, lit_col=(1.0, 0.75, 0.45)):
     return m
 
 
-def asphalt_material():
+def asphalt_material(wet=0.0):
     """沥青：颗粒 + 裂缝 + 补丁 + 积水（光滑的地方倒映天空）。"""
     m, n, l, b = new_mat("Asphalt")
     tc = n.new("ShaderNodeTexCoord")
@@ -282,8 +311,9 @@ def asphalt_material():
     grain.inputs["Detail"].default_value = 8
     l.new(tc.outputs["Object"], grain.inputs["Vector"])
     gr = n.new("ShaderNodeValToRGB")
-    gr.color_ramp.elements[0].color = (0.05, 0.05, 0.055, 1)
-    gr.color_ramp.elements[1].color = (0.16, 0.155, 0.16, 1)
+    dk = 1.0 - 0.45 * wet                     # 湿的路面更暗
+    gr.color_ramp.elements[0].color = (0.05 * dk, 0.05 * dk, 0.055 * dk, 1)
+    gr.color_ramp.elements[1].color = (0.16 * dk, 0.155 * dk, 0.16 * dk, 1)
     l.new(grain.outputs["Fac"], gr.inputs[0])
     # 裂缝：扭曲过的 Voronoi 边缘
     dist = n.new("ShaderNodeTexNoise"); dist.inputs["Scale"].default_value = 2.0
@@ -312,8 +342,8 @@ def asphalt_material():
     pd.inputs["Detail"].default_value = 4
     l.new(tc.outputs["Object"], pd.inputs["Vector"])
     rr = n.new("ShaderNodeMapRange")
-    rr.inputs["From Min"].default_value = 0.53; rr.inputs["From Max"].default_value = 0.6
-    rr.inputs["To Min"].default_value = 0.7; rr.inputs["To Max"].default_value = 0.03
+    rr.inputs["From Min"].default_value = 0.53 - 0.1 * wet; rr.inputs["From Max"].default_value = 0.6 - 0.1 * wet
+    rr.inputs["To Min"].default_value = 0.7 - 0.5 * wet; rr.inputs["To Max"].default_value = 0.03 - 0.02 * wet
     l.new(pd.outputs["Fac"], rr.inputs["Value"])
     l.new(rr.outputs[0], b.inputs["Roughness"])
     bump = n.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.2
@@ -341,7 +371,37 @@ def shutter_mat():
 # ---------------------------------------------------------------------------
 # 天空：渐变 + 太阳 + 两层云（高空积云 + 地平线耸起的云团）
 # ---------------------------------------------------------------------------
+SKY_STYLES = {
+    # base：从地平线到天顶的颜色；lit/shade：云的亮面/暗面；halo：太阳周围的光晕
+    # cloud：云的覆盖范围（噪波阈值，越小云越多）；tower：地平线大积云的强度
+    "day": dict(base=[(0.0, (0.80, 0.90, 1.00)), (0.10, (0.55, 0.78, 1.0)), (0.35, (0.18, 0.48, 0.98)),
+                      (1.0, (0.04, 0.20, 0.75))],
+                lit=(1.25, 1.22, 1.18), shade=(0.50, 0.62, 0.85), sun=(1.0, 0.95, 0.85), halo=0.5,
+                cloud=(0.46, 0.56), tower=0.97, disk=1.0, stars=0.0),
+    "dusk": dict(base=[(0.0, (1.0, 0.42, 0.12)), (0.06, (1.0, 0.55, 0.28)), (0.12, (1.0, 0.38, 0.42)),
+                       (0.22, (0.72, 0.32, 0.78)), (0.38, (0.22, 0.34, 0.92)), (1.0, (0.03, 0.08, 0.38))],
+                 lit=(1.6, 0.8, 0.5), shade=(0.45, 0.30, 0.55), sun=(1.0, 0.7, 0.4), halo=1.2,
+                 cloud=(0.46, 0.56), tower=0.97, disk=1.0, stars=0.0),
+    "morning": dict(base=[(0.0, (1.0, 0.9, 0.78)), (0.08, (0.9, 0.88, 0.9)), (0.2, (0.66, 0.8, 0.98)),
+                          (0.45, (0.38, 0.6, 0.95)), (1.0, (0.2, 0.42, 0.88))],
+                    lit=(1.3, 1.18, 1.05), shade=(0.66, 0.7, 0.86), sun=(1.0, 0.9, 0.75), halo=0.9,
+                    cloud=(0.5, 0.6), tower=0.6, disk=1.0, stars=0.0),
+    "night": dict(base=[(0.0, (0.34, 0.22, 0.28)), (0.05, (0.2, 0.15, 0.3)), (0.15, (0.07, 0.08, 0.22)),
+                        (0.4, (0.025, 0.04, 0.13)), (1.0, (0.008, 0.012, 0.05))],
+                  lit=(0.32, 0.34, 0.5), shade=(0.07, 0.07, 0.14), sun=(0.7, 0.8, 1.0), halo=0.12,
+                  cloud=(0.5, 0.62), tower=0.6, disk=0.2, stars=1.0),
+    "overcast": dict(base=[(0.0, (0.8, 0.82, 0.84)), (0.3, (0.66, 0.7, 0.76)), (1.0, (0.5, 0.55, 0.64))],
+                     lit=(0.92, 0.94, 0.97), shade=(0.5, 0.54, 0.62), sun=(0.9, 0.9, 0.9), halo=0.0,
+                     cloud=(0.28, 0.5), tower=0.0, disk=0.0, stars=0.0),
+    "snow": dict(base=[(0.0, (0.9, 0.91, 0.93)), (0.3, (0.8, 0.82, 0.86)), (1.0, (0.65, 0.69, 0.76))],
+                 lit=(1.0, 1.0, 1.02), shade=(0.66, 0.69, 0.76), sun=(0.95, 0.95, 0.95), halo=0.0,
+                 cloud=(0.28, 0.5), tower=0.0, disk=0.0, stars=0.0),
+}
+
+
 def build_sky(sun_dir, mode):
+    P = PRESETS[mode]
+    S = SKY_STYLES[P["sky"]]
     world = bpy.data.worlds.get("AnimeSky") or bpy.data.worlds.new("AnimeSky")
     bpy.context.scene.world = world
     world.use_nodes = True
@@ -397,24 +457,25 @@ def build_sky(sun_dir, mode):
     sep = n.new("ShaderNodeSeparateXYZ"); l.new(dn.outputs[0], sep.inputs[0])
     X, Y, Z = sep.outputs["X"], sep.outputs["Y"], sep.outputs["Z"]
 
-    if mode == "DAY":
-        base = RAMP(MR(Z, -0.05, 0.85), [(0.0, (0.80, 0.90, 1.00)), (0.10, (0.55, 0.78, 1.0)),
-                                         (0.35, (0.18, 0.48, 0.98)), (1.0, (0.04, 0.20, 0.75))])
-        lit_c, shade_c, sun_c = (1.25, 1.22, 1.18), (0.50, 0.62, 0.85), (1.0, 0.95, 0.85)
-        halo_k = 0.5
-    else:
-        base = RAMP(MR(Z, -0.05, 0.85), [(0.0, (1.0, 0.42, 0.12)), (0.06, (1.0, 0.55, 0.28)),
-                                         (0.12, (1.0, 0.38, 0.42)), (0.22, (0.72, 0.32, 0.78)),
-                                         (0.38, (0.22, 0.34, 0.92)), (1.0, (0.03, 0.08, 0.38))])
-        lit_c, shade_c, sun_c = (1.6, 0.8, 0.5), (0.45, 0.30, 0.55), (1.0, 0.7, 0.4)
-        halo_k = 1.2
+    base = RAMP(MR(Z, -0.05, 0.85), S["base"])
+    lit_c, shade_c, sun_c = S["lit"], S["shade"], S["sun"]
+    halo_k = S["halo"]
 
     dot = n.new("ShaderNodeVectorMath"); dot.operation = "DOT_PRODUCT"
     l.new(dn.outputs[0], dot.inputs[0]); dot.inputs[1].default_value = sun_dir
     dmax = M("MAXIMUM", dot.outputs["Value"], 0.0)
-    glow = M("ADD", M("MULTIPLY", M("POWER", dmax, 30000.0), 40.0),
+    glow = M("ADD", M("MULTIPLY", M("POWER", dmax, 30000.0), 40.0 * S["disk"]),
              M("MULTIPLY", M("POWER", dmax, 20.0), halo_k))
     sky = MIX(glow, base, sun_c, "ADD")
+    if S["stars"] > 0:                                   # 星星：很小的 Voronoi 点
+        vs = n.new("ShaderNodeTexVoronoi"); vs.inputs["Scale"].default_value = 260.0
+        set_in(vs, "Randomness", 1.0)
+        l.new(dn.outputs[0], vs.inputs["Vector"])
+        star = M("MULTIPLY", MR(vs.outputs["Distance"], 0.06, 0.0), MR(Z, 0.05, 0.3))
+        twk = n.new("ShaderNodeTexNoise"); twk.inputs["Scale"].default_value = 40.0
+        l.new(dn.outputs[0], twk.inputs["Vector"])
+        star = M("MULTIPLY", star, MR(twk.outputs["Fac"], 0.5, 0.7, 0.0, 2.5 * S["stars"]))
+        sky = MIX(star, sky, (0.9, 0.95, 1.0), "ADD")
 
     # 高空积云：投影到平面；用"往太阳方向偏移采样的差"做明暗
     zc = M("MAXIMUM", Z, 0.035)
@@ -428,7 +489,7 @@ def build_sky(sun_dir, mode):
         nz.inputs["Detail"].default_value = 7
         set_in(nz, "Roughness", 0.55); set_in(nz, "Distortion", 0.15)
         l.new(c.outputs[0], nz.inputs["Vector"])
-        return MR(nz.outputs["Fac"], 0.46, 0.56)
+        return MR(nz.outputs["Fac"], S["cloud"][0], S["cloud"][1])
 
     sxy = Vector((sun_dir[0], sun_dir[1])).normalized() * 0.18
     dens = density(0.0, 0.0)
@@ -459,10 +520,10 @@ def build_sky(sun_dir, mode):
     tmask = M("MULTIPLY", MR(M("SUBTRACT", top, Z), 0.0, 0.015), MR(Z, -0.01, 0.015))
     tl = M("ADD", MR(Z, 0.0, 0.25, 0.2, 0.9), M("MULTIPLY", MR(M("SUBTRACT", top, Z), 0.0, 0.05, 1.0, 0.0), 0.5))
     tcol = MIX(M("MULTIPLY", glow, 0.5), MIX(M("MINIMUM", tl, 1.0), shade_c, lit_c), sun_c, "ADD")
-    sky = MIX(M("MULTIPLY", tmask, 0.97), sky, tcol)
+    sky = MIX(M("MULTIPLY", tmask, S["tower"]), sky, tcol)
 
     # 天光（环境光）调暗一点，阴影才会深，跟太阳光形成强对比（像 Evening Classroom）
-    k = 0.55 if mode == "DAY" else 0.6
+    k = P["sky_light"]
     sky_cam = sky
     sky = MIX(1.0, sky, (k, k, k), "MULTIPLY")
     lp = n.new("ShaderNodeLightPath")
@@ -480,6 +541,41 @@ def build_sky(sun_dir, mode):
     sky = MIX(lp.outputs["Is Camera Ray"], sky, sky_cam)
     l.new(sky, bg.inputs["Color"])
     bg.inputs["Strength"].default_value = 1.0
+
+
+def precip_particles(pr, precip, rng, xr, yr, zr=(0.0, 14.0), scale=1.0):
+    """雨丝（细长半透明的线 + 地上的水花）或雪花，加到 MeshBuilder pr 里。xr/yr：范围"""
+    if precip == "rain":
+        rm = new_mat("Rain_Streak")[0]
+        nt = rm.node_tree; nn, ll = nt.nodes, nt.links
+        for x_ in list(nn):
+            nn.remove(x_)
+        o_ = nn.new("ShaderNodeOutputMaterial")
+        tr_ = nn.new("ShaderNodeBsdfTransparent")
+        em_ = nn.new("ShaderNodeEmission"); em_.inputs["Strength"].default_value = 0.9
+        em_.inputs["Color"].default_value = (0.85, 0.9, 1.0, 1)
+        mx_ = nn.new("ShaderNodeMixShader"); mx_.inputs[0].default_value = 0.35
+        ll.new(tr_.outputs[0], mx_.inputs[1]); ll.new(em_.outputs[0], mx_.inputs[2])
+        ll.new(mx_.outputs[0], o_.inputs["Surface"])
+        tilt = Matrix.Rotation(math.radians(8), 3, "X") @ Matrix.Rotation(math.radians(-5), 3, "Y")
+        y0 = yr[0]
+        for _ in range(int(7000 * scale)):
+            yy = rng.uniform(*yr)
+            d = max(0.0, yy - y0)
+            ln = rng.uniform(0.35, 0.8) * (1 + d / 40)        # 远处的雨丝长一点（看得到）
+            th = 0.004 * (1 + d / 30)
+            pr.obox((rng.uniform(*xr), yy, rng.uniform(*zr)), (th, th, ln), rm, tilt)
+        sp_m = emissive("Splash", (0.85, 0.9, 1.0), 0.6)    # 地上的水花（小小的白圈）
+        for _ in range(int(500 * scale)):
+            pr.cyl((rng.uniform(*xr), rng.uniform(yr[0] + 1.5, yr[0] + 28), 0.005), rng.uniform(0.03, 0.08), 0.004,
+                   sp_m, seg=10)
+    else:
+        fm = emissive("Snow_Flake", (0.95, 0.97, 1.0), 1.2)
+        y0 = yr[0]
+        for _ in range(int(4500 * scale)):
+            yy = rng.uniform(*yr)
+            sz = rng.uniform(0.018, 0.04) * (1 + max(0.0, yy - y0) / 45)
+            pr.box((rng.uniform(*xr), yy, rng.uniform(zr[0], min(zr[1], 12.0))), (sz, sz, sz), fm)
 
 
 # ---------------------------------------------------------------------------
@@ -531,7 +627,9 @@ def build(mode):
     fol.set_lod(CAM_POS, 7.0)
     fol_far.set_lod(CAM_POS, 7.0)
 
-    day = mode == "DAY"
+    LT = P["lights"]                      # 0 白天 ~ 1 全部开灯
+    day = LT < 0.5
+    night = P.get("night", False)         # 夜晚/雨天/雪天：贩卖机和店面的光会照亮周围
     walls = [
         weathered("Wall_TileBeige", (0.80, 0.72, 0.60), tiles=(0.23, 0.07, True)),
         weathered("Wall_TileBrown", (0.52, 0.38, 0.30), tiles=(0.23, 0.07, True)),
@@ -542,7 +640,7 @@ def build(mode):
         weathered("Wall_PaintPink", (0.86, 0.72, 0.68)),
     ]
     M = dict(
-        asphalt=asphalt_material(),
+        asphalt=asphalt_material(P.get("wet", 0.0)),
         paint=plain("RoadPaint", (0.9, 0.9, 0.86), 0.5),
         gutter=weathered("Gutter_Cover", (0.45, 0.45, 0.44), streaks=0.2),
         frame=plain("Window_Frame_Alu", (0.62, 0.63, 0.64), 0.35, 0.8),
@@ -565,7 +663,7 @@ def build(mode):
         pole=weathered("Pole_Concrete", (0.62, 0.61, 0.58), streaks=0.4),
         wire=plain("Wire", (0.02, 0.02, 0.02), 0.5),
         transformer=plain("Transformer", (0.60, 0.62, 0.64), 0.4, 0.3),
-        lamp=emissive("Lamp", (1.0, 0.85, 0.65), 2 if day else 12),
+        lamp=emissive("Lamp", (1.0, 0.85, 0.65), 2 + 10 * LT),
         orange=plain("Orange", (0.95, 0.38, 0.05), 0.5),
         mirror=plain("Mirror", (0.9, 0.9, 0.9), 0.02, 1.0),
         red=plain("Sign_Red", (0.8, 0.05, 0.05), 0.4),
@@ -575,7 +673,7 @@ def build(mode):
         pot=plain("Pot", (0.45, 0.22, 0.12), 0.7),
         bark=plain("Bark", (0.25, 0.18, 0.12), 0.9),
         tire=plain("Tire", (0.03, 0.03, 0.03), 0.8),
-        store=emissive("Store_Interior", (1.0, 0.95, 0.85), 1.5 if day else 2.2),
+        store=emissive("Store_Interior", (1.0, 0.95, 0.85), 1.5 + 0.7 * LT),
         vend_panel=emissive("Vending_Panel", (0.92, 0.96, 1.0), 2.5),
     )
     glass = {
@@ -590,9 +688,9 @@ def build(mode):
         [(0.9, 0.9, 0.88), (0.3, 0.45, 0.75), (0.85, 0.5, 0.5), (0.95, 0.85, 0.4), (0.4, 0.6, 0.4)])]
     board_cols = [(0.85, 0.1, 0.08), (0.05, 0.3, 0.65), (0.95, 0.75, 0.1), (0.1, 0.45, 0.25),
                   (0.95, 0.95, 0.92), (0.15, 0.12, 0.12), (0.9, 0.45, 0.55)]
-    boards = [plain(f"Board_{i}", c, 0.4, emit=c, es=0.3 if day else 1.2) for i, c in enumerate(board_cols)]
+    boards = [plain(f"Board_{i}", c, 0.4, emit=c, es=0.3 + 0.9 * LT) for i, c in enumerate(board_cols)]
     light_boards = {"Board_2", "Board_4"}
-    t_light = plain("Text_Light", (0.98, 0.97, 0.94), 0.4, emit=(1, 1, 1), es=0.3 if day else 3)
+    t_light = plain("Text_Light", (0.98, 0.97, 0.94), 0.4, emit=(1, 1, 1), es=0.3 + 2.7 * LT)
     t_dark = plain("Text_Dark", (0.08, 0.06, 0.06), 0.5)
 
     # 窗户用独立的随机数：白天/黄昏亮灯数量不同，但不能影响街道本身的随机结果，
@@ -740,6 +838,14 @@ def build(mode):
                 mb.box((X(-0.15), cy, 2.95), (0.3, sf + 0.1, 0.3), M["steel"])
             else:
                 mb.box((X(0.15), cy, 1.4), (0.05, sf, 2.8), M["store"])
+                if night:                             # 店里的光洒到路上
+                    al = bpy.data.lights.new("ShopLight", "AREA"); al.shape = "RECTANGLE"
+                    al.size, al.size_y = sf, 2.4
+                    al.energy = 70 * LT; al.color = (1.0, 0.88, 0.7)
+                    ao_ = bpy.data.objects.new("ShopLight", al)
+                    ao_.location = (X(-0.2), cy, 1.5)
+                    ao_.rotation_euler = (0, math.radians(90) * side, 0)
+                    C_FX.objects.link(ao_)
                 nm = max(2, int(sf / 1.2))
                 for k in range(nm + 1):
                     mb.box((X(-0.03), y0 + 0.3 + sf * k / nm, 1.4), (0.08, 0.06, 2.8), M["frame_dark"])
@@ -895,6 +1001,13 @@ def build(mode):
                 st.box((vx - 0.85, vy - 0.38 + c * 0.125, 0.9 + r * 0.28), (0.04, 0.04, 0.025), M["white"])
         st.box((vx - 0.84, vy + 0.3, 0.75), (0.04, 0.2, 0.25), M["steel"])
         st.box((vx - 0.84, vy, 0.3), (0.05, 0.65, 0.22), M["metal"])
+        if night:                                       # 夜里贩卖机是一盏灯（新海诚最爱的画面之一）
+            vl_ = bpy.data.lights.new("VendLight", "AREA"); vl_.size = 0.9
+            vl_.energy = 90 * LT; vl_.color = (0.85, 0.93, 1.0)
+            vo_ = bpy.data.objects.new("VendLight", vl_)
+            vo_.location = (vx - 0.95, vy, 1.2)
+            vo_.rotation_euler = (0, math.radians(90), 0)
+            C_FX.objects.link(vo_)
     for k, cc in enumerate(((0.1, 0.35, 0.8), (0.95, 0.8, 0.1))):   # 回收箱
         st.cyl((vx - 0.45, 8.3 + k * 0.6, 0), 0.25, 0.85, plain(f"Bin_{k}", cc, 0.4), seg=14)
 
@@ -979,7 +1092,7 @@ def build(mode):
         pw.box((pole_x + 0.6, py, 5.5), (1.2, 0.05, 0.05), M["steel"])   # 路灯
         pw.box((pole_x + 1.2, py, 5.42), (0.45, 0.18, 0.08), M["lamp"])
         if not day:
-            ld = bpy.data.lights.new("StreetLamp", "POINT"); ld.energy = 120
+            ld = bpy.data.lights.new("StreetLamp", "POINT"); ld.energy = 120 * LT
             ld.color = (1.0, 0.75, 0.5); ld.shadow_soft_size = 0.2
             lo = bpy.data.objects.new("StreetLamp", ld); lo.location = (pole_x + 1.2, py, 5.25)
             C_FX.objects.link(lo)
@@ -1025,6 +1138,12 @@ def build(mode):
     sky_walls = [weathered(f"Tower_{i}", c, streaks=0.2) for i, c in enumerate(
         [(0.72, 0.75, 0.80), (0.62, 0.66, 0.72), (0.80, 0.80, 0.78), (0.55, 0.60, 0.66)])]
     tg = [glass["blue"], glass["dark"]]
+
+    def tg_pick():                       # 夜里高楼的窗户有一部分亮着（不影响街道的随机结果）
+        g_ = random.choice(tg)
+        if P["sky"] == "night" and win_rng.random() < 0.3:
+            return glass["lit"] if win_rng.random() < 0.4 else glass["lit_white"]
+        return g_
     aviation = emissive("Aviation", (1, 0.05, 0.02), 30)
     for i in range(45):
         bx = random.choice([-1, 1]) * random.uniform(25, 120)
@@ -1035,8 +1154,8 @@ def build(mode):
         bgm.box((bx, by, bh / 2), (bw, bdp, bh), wm)
         z = 4.0
         while z < bh - 3:                               # 玻璃横带
-            bgm.box((bx, by - bdp / 2 - 0.05, z), (bw - 1.5, 0.1, 1.6), random.choice(tg))
-            bgm.box((bx + (bw / 2 + 0.05) * (1 if bx < 0 else -1), by, z), (0.1, bdp - 1.5, 1.6), random.choice(tg))
+            bgm.box((bx, by - bdp / 2 - 0.05, z), (bw - 1.5, 0.1, 1.6), tg_pick())
+            bgm.box((bx + (bw / 2 + 0.05) * (1 if bx < 0 else -1), by, z), (0.1, bdp - 1.5, 1.6), tg_pick())
             z += 3.8
         bgm.box((bx, by, bh + 1.5), (bw * 0.4, bdp * 0.4, 3), wm)
         if random.random() < 0.5:
@@ -1048,7 +1167,7 @@ def build(mode):
         bgm.box((bx, by, bh / 2), (s1, s2, bh), random.choice(walls))
         z = 1.2
         while z < bh - 1.5:
-            bgm.box((bx + (s1 / 2 + 0.03) * (1 if bx < 0 else -1), by, z + 0.6), (0.06, s2 * 0.8, 1.1), random.choice(tg))
+            bgm.box((bx + (s1 / 2 + 0.03) * (1 if bx < 0 else -1), by, z + 0.6), (0.06, s2 * 0.8, 1.1), tg_pick())
             z += 2.9
     bg_ob = bgm.build(C_BG)
     try:
@@ -1087,7 +1206,7 @@ def build(mode):
     if DUST:
         du = MB("Dust")
         dust_m = emissive("Dust", (1.0, 0.9, 0.7) if day else (1.0, 0.75, 0.45), 1.5)
-        for _ in range(220 if day else 400):
+        for _ in range(0 if P.get("precip") else (220 if day else 400)):
             sz = random.uniform(0.006, 0.016)
             du.box((random.uniform(-RH, RH), random.uniform(-1, 30), random.uniform(0.3, 7)), (sz, sz, sz), dust_m)
         d_ob = du.build(C_FX)
@@ -1096,13 +1215,39 @@ def build(mode):
         except AttributeError:
             pass
 
+    # ================= 雨 / 雪 =================
+    precip = P.get("precip")
+    if precip:
+        pr = MB("Rain" if precip == "rain" else "Snow")
+        prng2 = random.Random(SEED * 31 + 7)
+        precip_particles(pr, precip, prng2, (-RH - 0.5, RH + 0.5), (-2.5, 35.0))
+        if precip == "snow":
+            # 积雪：路边、屋顶、阳台、招牌顶上、电线杆变压器……先做路边和屋顶
+            snow = plain("Snow", (0.92, 0.94, 0.98), 0.6)
+            for sx in (-1, 1):
+                y_ = -10.0
+                while y_ < L:
+                    if not (C0 < y_ < C1):
+                        wdt = prng2.uniform(0.5, 1.1)
+                        pr.box((sx * (RH - wdt / 2 + 0.05), y_ + 0.6, 0.03), (wdt, 1.3, prng2.uniform(0.04, 0.09)), snow)
+                    y_ += 1.2
+            for fr in fronts:
+                d_ = 10.0
+                pr.box((fr["fx"] + fr["side"] * d_ / 2, fr["y0"] + fr["w"] / 2, fr["H"] + 1.06),
+                       (d_, fr["w"], 0.1), snow)
+        p_ob = pr.build(C_FX)
+        p_ob.pass_index = 1                  # 雨雪不描边
+        try:
+            p_ob.visible_shadow = False
+        except AttributeError:
+            pass
     # 空气透视：用 Mist pass 在后期里把远处变淡（比体积雾快很多，也是 CG DASH 的做法）
 
     # ================= 太阳 + 天空 =================
     e, az = math.radians(P["sun_elev"]), math.radians(P["sun_az"])
     sun_dir = Vector((math.sin(az) * math.cos(e), math.cos(az) * math.cos(e), math.sin(e)))
     sd = bpy.data.lights.new("Sun", "SUN")
-    sd.energy, sd.color, sd.angle = P["sun_str"], P["sun_col"], math.radians(6.0)   # 稍软的阴影边
+    sd.energy, sd.color, sd.angle = P["sun_str"], P["sun_col"], math.radians(P.get("sun_angle", 6.0))   # 稍软的阴影边
     so = bpy.data.objects.new("Sun", sd)
     so.rotation_euler = (-sun_dir).to_track_quat("-Z", "Y").to_euler()
     C_FX.objects.link(so)
@@ -1338,11 +1483,11 @@ def setup_compositor(sc, mode, add_contrast=False):
         # 3. Mist：远处染成空气色（只作用在建筑上，天空不动）
         mist = rl.outputs.get("Mist")
         if mist is not None:
-            haze = cmath("MULTIPLY", cmath("MULTIPLY", mist, alpha), 0.45)
+            haze = cmath("MULTIPLY", cmath("MULTIPLY", mist, alpha), P.get("mist", 0.45))
             last = cmix("MIX", haze, last, P["fog_col"])
 
         # 4. Glow：轮廓边缘 → 模糊 → 叠加（滤色）
-        if RIM_GLOW:
+        if RIM_GLOW and P.get("rim", True):
             edge = n.new("CompositorNodeFilter")
             set_menu(edge, "Type", "Sobel", "filter_type", "SOBEL")
             set_in(edge, ("Factor", "Fac"), 1.0)
@@ -1359,20 +1504,20 @@ def setup_compositor(sc, mode, add_contrast=False):
                 bl.size_x = bl.size_y = px
                 bl.filter_type = "GAUSS"
             l.new(cmath("MINIMUM", edge.outputs[0], 1.0), bl.inputs["Image"])
-            glow_col = (1.0, 0.95, 0.85) if mode == "DAY" else (1.0, 0.7, 0.45)
+            glow_col = P["glow_col"]
             g = cmix("MULTIPLY", 1.0, bl.outputs[0], glow_col)
             last = cmix("SCREEN", 0.35, last, g)
 
         # 5. 光束
-        if SUN_BEAMS:
+        if SUN_BEAMS and P.get("beams"):
             pos = sun_screen_position(sc)
             if pos:
                 sb = n.new("CompositorNodeGlare")
                 if "Type" in sb.inputs:
                     sb.inputs["Type"].default_value = "Sun Beams"
                     set_in(sb, "Sun Position", pos)
-                    set_in(sb, "Threshold", 1.2 if mode == "DAY" else 1.8)
-                    set_in(sb, "Strength", 0.3 if mode == "DAY" else 0.3)
+                    set_in(sb, "Threshold", P["beams"])
+                    set_in(sb, "Strength", 0.3)
                     set_in(sb, "Size", 0.45)
                 else:
                     sb.glare_type = "SUN_BEAMS"
@@ -1391,10 +1536,7 @@ def setup_compositor(sc, mode, add_contrast=False):
 
         # 6. 调色
         cb = n.new("CompositorNodeColorBalance")
-        if mode == "DAY":
-            lift, gamma, gain = (0.97, 0.99, 1.04), (1.0, 1.0, 1.01), (1.04, 1.01, 0.96)
-        else:
-            lift, gamma, gain = (0.97, 0.95, 1.06), (0.99, 1.0, 1.02), (1.08, 1.0, 0.9)
+        lift, gamma, gain = P["grade"]
         if not hasattr(cb, "lift"):
             vals = {"Lift": lift, "Gamma": gamma, "Gain": gain}
             for s_ in cb.inputs:
@@ -1464,7 +1606,12 @@ def sun_screen_position(sc):
 # ---------------------------------------------------------------------------
 def main(argv):
     global RES, SAMPLES
-    mode = "DUSK" if "--dusk" in argv else ("DAY" if "--day" in argv else TIME_OF_DAY)
+    mode = TIME_OF_DAY
+    for m in MODES:
+        if "--" + m.lower() in argv:
+            mode = m
+    if "--mode" in argv:
+        mode = argv[argv.index("--mode") + 1].upper()
     engine = "EEVEE" if "--eevee" in argv else ENGINE
     if "--preview" in argv:
         RES, SAMPLES = (960, 540), 24
