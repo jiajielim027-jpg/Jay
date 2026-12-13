@@ -633,7 +633,7 @@ def hedge(fol, p0, p1, height, depth, rng, color=None):
         t += height * 0.35
 
 
-def tree(mb, fol, base, rng, height=6.0, crown=2.6, kind="zelkova", detail=1.0):
+def tree(mb, fol, base, rng, height=6.0, crown=2.6, kind="zelkova", detail=1.0, lean=None):
     """
     行道树 / 院子里的树。kind: zelkova（榉树，东京行道树）/ sakura / round（常绿圆树）/ pine（松）/ ginkgo
     先长树干和几根大枝，枝头是「大体块」，体块由很多叶团组成。
@@ -645,7 +645,8 @@ def tree(mb, fol, base, rng, height=6.0, crown=2.6, kind="zelkova", detail=1.0):
         "sakura": ("sakura", "sakura_w"), "ginkgo": ("ginkgo", "yellow"),
     }[kind]
     trunk_h = height * (0.45 if kind != "pine" else 0.9)       # 松：树干一直长到顶，叶团挂在横枝上
-    lean = Vector((rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), 1)).normalized()
+    rl = Vector((rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), 1)).normalized()
+    lean = rl if lean is None else Vector(lean).normalized()     # lean：指定树干倾斜（見越しの松：探出墙外）
     top = base + lean * trunk_h
     r0 = 0.12 + height * 0.025
     mb.tube(base, top, r0, r0 * 0.7, bark, seg=10)
@@ -657,7 +658,8 @@ def tree(mb, fol, base, rng, height=6.0, crown=2.6, kind="zelkova", detail=1.0):
         if kind == "pine":
             hz = height * 0.4 + height * 0.55 * i / max(1, n_mass - 1)
             out = crown * rng.uniform(0.5, 1.0)
-            mc = base + Vector((math.cos(a) * out, math.sin(a) * out, hz))
+            mc = base + lean * (min(hz, trunk_h * lean.z) / lean.z) + Vector((math.cos(a) * out, math.sin(a) * out, 0))
+            mc.z = base.z + hz
             mr = crown * 0.45
             aniso = (1.4, 1.4, 0.4)
         else:
@@ -1091,6 +1093,100 @@ def crossing_signal(mb, base, facing, rng, gate_len=4.0, lit_left=True, gate_dow
             mb.obox(tuple(gb + Z * (0.95 + gate_len / 2)), (0.06, 0.06, gate_len), arm_m, m)
 
 
+def convex_mirror(mb, glass_mb, base, facing, height=2.6, r=0.4, tilt=8.0, frame_w=0.07, hood=True):
+    """
+    道路凸面镜（カーブミラー）：橘色细杆 + 橘色粗圆框 + 浅浅鼓起的球冠镜面 + 上方小遮檐。
+    mb：杆、框、背壳、遮檐（普通物件）；glass_mb：只放镜面，要用 build(smooth=True)，
+    再把物体设成 pass_index=2（不描边、不经过 Kuwahara），不然反射会变成一块块的。
+    facing：镜面朝向（水平方向），tilt：向下倾的角度。
+    """
+    base = Vector(base)
+    orange = mat("Mirror_Orange", (1.0, 0.36, 0.02), 0.35)
+    back_m = mat("Mirror_Back", (0.8, 0.32, 0.05), 0.6)
+    glass = mat("Mirror_Glass", (0.92, 0.94, 0.97), 0.05, 0.88)
+    fh = Vector((facing[0], facing[1], 0)).normalized()
+    t = math.radians(tilt)
+    f = (fh * math.cos(t) - Z * math.sin(t)).normalized()
+    rt = fh.cross(Z).normalized()
+    up = rt.cross(f).normalized()
+    center = base + Z * height + fh * 0.13
+    M = Matrix.Translation(center) @ Matrix((rt, f, up)).transposed().to_4x4()   # 局部：x 右，y 前，z 上
+
+    # 杆、抱箍、支架
+    mb.cyl(tuple(base), 0.035, height + r + 0.15, orange, seg=10)
+    mb.cyl(tuple(base + Z * (height + r + 0.15)), 0.04, 0.03, orange, seg=10)
+    mb.box(tuple(base + Z * height + fh * 0.06), (0.09, 0.14, 0.09), orange)
+    mb.cyl(tuple(base + Z * (height - 0.06)), 0.05, 0.12, orange, seg=10)
+
+    seg = 40
+    ri = r - frame_w
+    def ring(i, rad):
+        a = 2 * math.pi * i / seg
+        return math.cos(a) * rad, math.sin(a) * rad
+
+    # 圆框：前后有厚度的圆环（前缘比镜面边缘高一点，像真的镜框）
+    o = mb.mark()
+    for i in range(seg):
+        cx, cz = ring(i, r)
+        ix, iz = ring(i, ri)
+        mb.v += [(cx, -0.03, cz), (cx, 0.055, cz), (ix, 0.055, iz), (ix, -0.03, iz)]
+    mi = mb._mi(orange)
+    for i in range(seg):
+        j = (i + 1) % seg
+        a, b = o + 4 * i, o + 4 * j
+        for k in range(4):
+            k2 = (k + 1) % 4
+            mb.f.append((a + k, b + k, b + k2, a + k2)); mb.fm.append(mi)
+    # 背壳：后面一个浅浅的圆盖
+    mb.sphere((0, -0.03, 0), r * 0.97, back_m, seg=seg, rings=8, scale=(1, 0.18, 1))
+    # 删掉前半个背壳（在镜面后面，看不到，但会挡住镜面的边）
+    # → 简单做法：把 y>-0.03 的顶点压回 -0.03 平面
+    start = len(mb.v) - (1 + 7 * seg + 1)
+    for k in range(start, len(mb.v)):
+        x, y, z = mb.v[k]
+        if y > -0.03:
+            mb.v[k] = (x, -0.03, z)
+    # 遮檐：上半圈往前伸出的弧形小片
+    if hood:
+        hs = mb.mark()
+        n = 16
+        for i in range(n + 1):
+            a = math.radians(15 + 150 * i / n)
+            cx, cz = math.cos(a), math.sin(a)
+            for rad, y in ((r + 0.005, 0.0), (r + 0.005, 0.15), (r + 0.025, 0.15), (r + 0.025, 0.0)):
+                mb.v.append((cx * rad, y, cz * rad + (0.015 if y > 0.1 else 0.0)))
+        for i in range(n):
+            a, b = hs + 4 * i, hs + 4 * (i + 1)
+            for k in range(4):
+                k2 = (k + 1) % 4
+                mb.f.append((a + k, a + k2, b + k2, b + k)); mb.fm.append(mi)
+    mb.transform(o, M)
+
+    # 镜面：球冠（矢高约半径的 12%），光滑着色
+    s = ri * 0.12
+    R = (ri * ri + s * s) / (2 * s)
+    go = glass_mb.mark()
+    rings = 10
+    glass_mb.v.append((0, s, 0))
+    for k in range(1, rings + 1):
+        rho = (ri + 0.004) * k / rings
+        y = math.sqrt(max(R * R - rho * rho, 0)) - (R - s)
+        for i in range(seg):
+            x, z = ring(i, rho)
+            glass_mb.v.append((x, y, z))
+    gi = glass_mb._mi(glass)
+    for i in range(seg):
+        j = (i + 1) % seg
+        glass_mb.f.append((go, go + 1 + j, go + 1 + i)); glass_mb.fm.append(gi)
+    for k in range(rings - 1):
+        a0 = go + 1 + k * seg
+        a1 = a0 + seg
+        for i in range(seg):
+            j = (i + 1) % seg
+            glass_mb.f.append((a0 + i, a0 + j, a1 + j, a1 + i)); glass_mb.fm.append(gi)
+    glass_mb.transform(go, M)
+
+
 def catenary_pole(mb, base, span, rng):
     """电车线杆：两根钢柱 + 横梁，跨过铁轨（span 沿 Y）。返回挂接触网的高度点。"""
     base = Vector(base)
@@ -1192,3 +1288,172 @@ def small_car(mb, base, yaw_deg, rng, color=None):
         mb.box((s * 0.5, 1.68, 0.7), (0.3, 0.03, 0.15), hl)
         mb.box((s * 0.55, -1.68, 0.75), (0.2, 0.03, 0.2), mat("Tail_Light", (0.7, 0.05, 0.05), 0.3))
     mb.transform(o, Matrix.Translation(Vector(base)) @ rot_z(yaw_deg).to_4x4())
+
+
+# ---------------------------------------------------------------------------
+# 神社、远景街区（第四次会话：新经典镜头用）
+# ---------------------------------------------------------------------------
+def bent_beam(mb, x0, x1, y, z, depth, height, lift, mat_, seg=16, taper=0.0):
+    """两端往上翘的横梁（鸟居的笠木）：沿 X，中间在 z，两端抬高 lift（三次曲线）。"""
+    o = mb.mark()
+    L = x1 - x0
+    for i in range(seg + 1):
+        x = x0 + L * i / seg
+        t = abs((x - (x0 + x1) / 2) / (L / 2))
+        zz = z + lift * t ** 3
+        h = height * (1 - taper * t)
+        d = depth
+        mb.v += [(x, y - d / 2, zz - h / 2), (x, y + d / 2, zz - h / 2), (x, y + d / 2, zz + h / 2), (x, y - d / 2, zz + h / 2)]
+    mi = mb._mi(mat_)
+    for i in range(seg):
+        a, b = o + 4 * i, o + 4 * (i + 1)
+        for k in range(4):
+            k2 = (k + 1) % 4
+            mb.f.append((a + k, b + k, b + k2, a + k2)); mb.fm.append(mi)
+    mb.f.append((o + 3, o + 2, o + 1, o)); mb.fm.append(mi)
+    e = o + 4 * seg
+    mb.f.append((e, e + 1, e + 2, e + 3)); mb.fm.append(mi)
+
+
+def torii(mb, base, facing, rng, height=5.2, span=4.2, color=(0.86, 0.2, 0.05), plaque=True):
+    """
+    明神鸟居（朱色）：两根柱子 + 下面的贯 + 上面两层笠木（两端上翘，顶上黑色）+ 中间的额束和匾。
+    base：两根柱子中间的地面点；facing：鸟居正面朝向（水平）。返回挂注连绳的两点。
+    """
+    red = mat("Torii_Red", color, 0.55)
+    black = mat("Torii_Black", (0.04, 0.04, 0.04), 0.5)
+    stone = mat("Torii_Base", (0.12, 0.12, 0.12), 0.7)
+    o = mb.mark()
+    hs = span / 2
+    r = height * 0.045
+    for s in (-1, 1):
+        mb.cyl((s * hs, 0, 0), r * 1.35, 0.35, stone, seg=16, r2=r * 1.05)       # 亀腹（柱脚）
+        mb.cyl((s * hs, 0, 0.3), r, height - 0.3, red, seg=16, r2=r * 0.9)
+    mb.box((0, 0, height * 0.78), (span + r * 7, r * 1.4, r * 1.6), red)          # 贯
+    bent_beam(mb, -hs - r * 6.5, hs + r * 6.5, 0, height + r * 0.6, r * 2.2, r * 1.3, r * 1.6, red)     # 岛木
+    bent_beam(mb, -hs - r * 8.0, hs + r * 8.0, 0, height + r * 2.0, r * 2.6, r * 1.6, r * 2.6, black)   # 笠木（黑）
+    mb.box((0, 0, height * 0.89), (r * 1.4, r * 1.2, height * 0.2), red)          # 额束
+    if plaque:
+        mb.box((0, -r * 0.7, height * 0.88), (r * 4.0, r * 0.4, r * 5.0), black)   # 匾额
+        mb.box((0, -r * 0.75, height * 0.88), (r * 3.2, r * 0.4, r * 4.2), mat("Plaque_Gold", (0.75, 0.6, 0.25), 0.35, 0.8))
+    f = Vector(facing).normalized()
+    sv = Z.cross(f).normalized()
+    rot = Matrix((sv, -f, Z)).transposed()
+    M = Matrix.Translation(Vector(base)) @ rot.to_4x4()
+    mb.transform(o, M)
+    return (M @ Vector((-hs, 0, height * 0.7)), M @ Vector((hs, 0, height * 0.7)))
+
+
+def shimenawa(mb, p0, p1, rng, sag=0.25, r=0.07, shide=4):
+    """注连绳：下垂的粗草绳 + 白色的纸垂（Z 字形，用几块小板拼）。"""
+    rope = mat("Shimenawa", (0.78, 0.68, 0.42), 0.9)
+    paper = mat("Shide_Paper", (0.97, 0.97, 0.95), 0.6)
+    p0, p1 = Vector(p0), Vector(p1)
+    n = 14
+    pts = []
+    for i in range(n + 1):
+        t = i / n
+        p = p0.lerp(p1, t) - Z * (sag * 4 * t * (1 - t))
+        pts.append(p)
+    for a, b in zip(pts, pts[1:]):
+        t = (a - p0).length / max(1e-6, (p1 - p0).length)
+        rr = r * (0.55 + 0.6 * math.sin(math.pi * t))
+        mb.tube(a, b, rr, rr, rope, seg=8)
+    side = (p1 - p0).normalized()
+    fwd = side.cross(Z).normalized()
+    for k in range(shide):
+        t = (k + 1) / (shide + 1)
+        p = p0.lerp(p1, t) - Z * (sag * 4 * t * (1 - t) + r)
+        for j in range(4):                                   # Z 字形的四段纸
+            off = side * (0.06 if j % 2 else -0.06)
+            mb.panel(p + off - Z * (0.12 * (j + 1)) - side * 0.05, side * 0.1, Z * 0.11, paper, thick=0.004)
+        if rng.random() < 0.0:
+            pass
+
+
+def stone_lantern(mb, base, rng, h=1.9):
+    """石灯笼（春日型的简化）：基座、竿、中台、火袋（会微微发光）、笠、宝珠。"""
+    stone = mat("Lantern_Stone", (0.5, 0.5, 0.47), 0.95)
+    glow = mat("Lantern_Glow", (1.0, 0.75, 0.4), 0.5, emit=0.0)
+    b = Vector(base)
+    k = h / 1.9
+    mb.cyl(tuple(b), 0.32 * k, 0.15 * k, stone, seg=6)
+    mb.cyl(tuple(b + Z * 0.15 * k), 0.12 * k, 0.75 * k, stone, seg=12)
+    mb.cyl(tuple(b + Z * 0.9 * k), 0.3 * k, 0.15 * k, stone, seg=6, r2=0.24 * k)
+    mb.cyl(tuple(b + Z * 1.05 * k), 0.2 * k, 0.3 * k, stone, seg=6)
+    mb.box(tuple(b + Z * 1.2 * k), (0.42 * k, 0.12 * k, 0.16 * k), glow)          # 火口
+    mb.box(tuple(b + Z * 1.2 * k), (0.12 * k, 0.42 * k, 0.16 * k), glow)
+    mb.cyl(tuple(b + Z * 1.35 * k), 0.42 * k, 0.2 * k, stone, seg=6, r2=0.12 * k)  # 笠
+    mb.sphere(tuple(b + Z * 1.68 * k), 0.09 * k, stone, seg=8, rings=5)
+    mb.cyl(tuple(b + Z * 1.55 * k), 0.06 * k, 0.1 * k, stone, seg=8)
+
+
+def cedar(mb, fol, base, rng, height=16.0, crown=2.4, detail=1.0):
+    """杉树（神社旁边很多）：又高又直的树干，深绿色的叶团一层一层往上变细，像尖塔。"""
+    base = Vector(base)
+    bark = mat("Bark_Cedar", (0.3, 0.2, 0.14), 0.9)
+    r0 = 0.18 + height * 0.012
+    mb.tube(base - Z * 0.2, base + Z * height * 0.97, r0, r0 * 0.25, bark, seg=8)
+    levels = int(6 * detail) + 3
+    col = GREENS["blue"]
+    for i in range(levels):
+        t = (i + 0.5) / levels
+        z = height * (0.35 + 0.62 * t)
+        rad = crown * (1.0 - t * 0.85)
+        for _ in range(max(2, int(4 * (1 - t) * detail) + 1)):
+            a = rng.uniform(0, 2 * math.pi)
+            off = Vector((math.cos(a), math.sin(a), 0)) * rad * rng.uniform(0.2, 0.6)
+            c = base + Z * z + off
+            cc = _jitter(col, rng, 0.15)
+            fol.clump(c, rad * rng.uniform(0.55, 0.8), cc, leaf=max(0.09, rad * 0.12),
+                      ncenter=base + Z * (z + height * 0.05), nmix=0.5, aniso=(1, 1, 0.55), density=0.4 * detail,
+                      shade=0.5)
+
+
+def simple_house(mb, c, yaw_deg, rng, w=None, d=None, h=None):
+    """远处的房子：一个盒子 + 坡屋顶（俯视时看到的是「屋顶的海」）。"""
+    w = w or rng.uniform(6.5, 9.0)
+    d = d or rng.uniform(7.0, 9.5)
+    h = h or rng.choice((5.8, 6.0, 6.2, 8.8))
+    wall = mat(f"House_Wall_{rng.randrange(len(WALL_COLS))}", rng.choice(WALL_COLS), 0.8)
+    roof_m = mat(f"Roof_{rng.randrange(len(ROOF_COLS))}", rng.choice(ROOF_COLS), 0.6)
+    o = mb.mark()
+    mb.box((0, 0, h / 2), (w, d, h), wall)
+    rh = d * 0.2
+    ov = 0.4
+    vb = len(mb.v)
+    x0, x1, y0, y1 = -w / 2 - ov, w / 2 + ov, -d / 2 - ov, d / 2 + ov
+    mb.v += [(x0, y0, h), (x1, y0, h), (x1, y1, h), (x0, y1, h), (x0, 0, h + rh), (x1, 0, h + rh)]
+    mi = mb._mi(roof_m)
+    for fc in ((0, 4, 5, 1), (3, 2, 5, 4), (0, 3, 4), (1, 5, 2), (0, 1, 2, 3)):
+        mb.f.append(tuple(vb + i for i in fc)); mb.fm.append(mi)
+    mb.transform(o, Matrix.Translation(Vector(c)) @ rot_z(yaw_deg).to_4x4())
+
+
+def apartment(mb, c, yaw_deg, rng, w=None, d=None, floors=None, lit=0.0):
+    """公寓（マンション）：方盒子 + 每层的阳台带 + 窗。正面朝 -Y（转 yaw 之后）。"""
+    w = w or rng.uniform(12, 24)
+    d = d or rng.uniform(9, 14)
+    floors = floors or rng.randint(3, 9)
+    fh = 2.9
+    H = floors * fh + 0.6
+    wall = mat(f"Apt_Wall_{rng.randrange(4)}", rng.choice(((0.88, 0.86, 0.8), (0.78, 0.74, 0.68),
+                                                           (0.84, 0.86, 0.88), (0.7, 0.62, 0.55))), 0.8)
+    rail = mat("Apt_Rail", (0.9, 0.9, 0.88), 0.5)
+    glass = mat("Apt_Glass", (0.12, 0.18, 0.26), 0.08, 0.6)
+    glass_l = mat("Apt_Glass_Lit", (1.0, 0.78, 0.5), 0.3, emit=1.5)
+    o = mb.mark()
+    mb.box((0, 0, H / 2), (w, d, H), wall)
+    mb.box((0, 0, H + 0.4), (w * 0.25, d * 0.4, 0.8), wall)              # 屋顶的楼梯间
+    for fl in range(floors):
+        z = 0.6 + fl * fh
+        mb.box((0, -d / 2 - 0.6, z + 0.05), (w, 1.2, 0.12), rail)          # 阳台板
+        mb.box((0, -d / 2 - 1.18, z + 0.6), (w, 0.06, 1.0), rail)          # 阳台栏板
+        n = max(2, int(w / 4.5))
+        for k in range(n):
+            x = -w / 2 + w * (k + 0.5) / n
+            g = glass_l if rng.random() < lit else glass
+            mb.box((x, -d / 2 - 0.02, z + 1.3), (w / n * 0.7, 0.04, 1.8), g)
+        mb.box((0, -d / 2 - 1.2, z + 1.6), (w * 0.9, 0.02, 0.02), rail) if rng.random() < 0.3 else None
+    mb.transform(o, Matrix.Translation(Vector(c)) @ rot_z(yaw_deg).to_4x4())
+    return H

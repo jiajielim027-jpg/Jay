@@ -706,7 +706,7 @@ def build(mode):
                   (0.95, 0.95, 0.92), (0.15, 0.12, 0.12), (0.9, 0.45, 0.55)]
     boards = [plain(f"Board_{i}", c, 0.4, emit=c, es=0.3 + 0.9 * LT) for i, c in enumerate(board_cols)]
     light_boards = {"Board_2", "Board_4"}
-    t_light = plain("Text_Light", (0.98, 0.97, 0.94), 0.4, emit=(1, 1, 1), es=0.3 + 2.7 * LT)
+    t_light = plain("Text_Light", (0.98, 0.97, 0.94), 0.4, emit=(1, 1, 1), es=0.3 + 1.4 * LT)   # 太亮会被 Glow 糊掉
     t_dark = plain("Text_Dark", (0.08, 0.06, 0.06), 0.5)
 
     # 窗户用独立的随机数：白天/黄昏亮灯数量不同，但不能影响街道本身的随机结果，
@@ -1068,9 +1068,10 @@ def build(mode):
 
     sg = MB("Road_Signs")                               # 反光镜 + 停止 + 限速
     mx, my = -RH + 0.3, C0 - 0.5
-    sg.cyl((mx, my, 0), 0.04, 3.2, M["orange"], seg=8)
-    sg.cyl((mx + 0.05, my + 0.02, 2.9), 0.42, 0.06, M["orange"], seg=24, axis="Y")
-    sg.sphere((mx + 0.05, my + 0.01, 2.9), 0.38, M["mirror"], seg=20, rings=10, scale=(1, 0.16, 1))   # 凸面镜
+    mg = MB("Mirror_Glass")
+    tp.convex_mirror(sg, mg, (mx, my, 0), (0.45, -1, 0), height=2.8, r=0.42)   # 凸面镜（朝向路口和镜头）
+    mob = mg.build(C_DET, smooth=True)
+    mob.pass_index = 2
     sx_, sy_ = RH - 0.3, C0 - 0.6
     sg.cyl((sx_, sy_, 0), 0.03, 2.6, M["steel"], seg=8)
     sg.box((sx_, sy_ - 0.04, 2.25), (0.75, 0.03, 0.65), M["red"])
@@ -1577,6 +1578,7 @@ def setup_compositor(sc, mode, add_contrast=False):
         l.new(last, sock(cb.inputs, "Image"))
         graded = last = cb.outputs[0]
 
+        tm = None
         if PAINTERLY:
             kw = n.new("CompositorNodeKuwahara")
             size = max(2.0, 5.0 * sc.render.resolution_x / 1920.0)
@@ -1600,6 +1602,7 @@ def setup_compositor(sc, mode, add_contrast=False):
                 l.new(ob_idx, tm.inputs[0])
                 last = cmix("MIX", tm.outputs[0], last, graded)
 
+        pre_glow = last
         glare = n.new("CompositorNodeGlare")
         if "Type" in glare.inputs:
             glare.inputs["Type"].default_value = "Fog Glow"
@@ -1609,6 +1612,9 @@ def setup_compositor(sc, mode, add_contrast=False):
             glare.glare_type = "FOG_GLOW"; glare.quality = "MEDIUM"
             glare.threshold = 0.0; glare.size = 9
         l.new(last, glare.inputs["Image"]); last = glare.outputs[0]
+        if tm is not None:
+            # 文字本身用发光前的画面（字的周围保留光晕），夜晚的招牌字才不会糊成一团
+            last = cmix("MIX", tm.outputs[0], last, cmix("MIX", 0.7, last, pre_glow))
 
         ex = n.new("CompositorNodeExposure")
         set_in(ex, "Exposure", -0.3)

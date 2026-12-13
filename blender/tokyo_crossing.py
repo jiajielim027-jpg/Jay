@@ -168,7 +168,14 @@ def build(mode):
                 ty = min(y1 - 1.0, max(y0 + 1.0, CAM.y + 5.0))
                 th, tcr = max(th, 6.5), max(tcr, 2.3)
                 kind = "pine" if side < 0 else "zelkova"
-            tp.tree(hs, fol, (wx + side * tx, ty, 0), rng, height=th, crown=tcr, kind=kind)
+                if side < 0:                            # 左边：見越しの松，从墙里斜着探到路上，树干进画面
+                    ty = min(y1 - 1.0, CAM.y + 6.5)
+                    tx = 1.0
+                    tp.tree(hs, fol, (wx + side * tx, ty, 0), rng, height=th, crown=tcr,
+                            kind=kind, lean=(0.42, -0.12, 1))
+                    kind = None
+            if kind:
+                tp.tree(hs, fol, (wx + side * tx, ty, 0), rng, height=th, crown=tcr, kind=kind)
         if rng.random() < 0.5:
             tp.hedge(fol, (wx + side * 0.5, y0 + 0.3, 0), (wx + side * 0.5, gate - 0.2, 0), 1.4, 0.7, rng)
         if rng.random() < 0.6:                          # 大门边的盆栽
@@ -258,12 +265,11 @@ def build(mode):
     # 小物件：路边的自行车、反光镜、「踏切注意」牌
     st = MB("Street")
     tp.mamachari(st, (RH - 0.6, T0 - 6.0, 0), 175, rng)
-    sg = tp.mat("Mirror_Pole", (0.95, 0.4, 0.05), 0.5)
     my = T0 - 13.0
-    st.cyl((RH - 0.25, my, 0), 0.04, 3.1, sg, seg=8)
-    st.cyl((RH - 0.3, my, 2.8), 0.4, 0.06, sg, seg=24, axis="Y")
-    st.sphere((RH - 0.3, my + 0.01, 2.8), 0.37, tp.mat("Mirror", (0.85, 0.87, 0.9), 0.03, 1.0), seg=20, rings=10,
-              scale=(1, 0.16, 1))                     # 凸面镜：鼓起来才会照到整条街
+    mg = MB("Mirror_Glass")
+    tp.convex_mirror(st, mg, (RH - 0.25, my, 0), (-0.3, -1, 0), height=2.7, r=0.42)   # 凸面镜：朝向镜头和路口
+    mob = mg.build(ta.get_collection("04_Details"), smooth=True)
+    mob.pass_index = 2
     st.build(ta.get_collection("04_Details"), bevel=0.01)
 
     for ob in (fol.build(C_FOL), fol_far.build(C_FOL)):
