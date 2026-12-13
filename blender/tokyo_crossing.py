@@ -248,7 +248,7 @@ def build(mode):
     st = MB("Street")
     tp.mamachari(st, (RH - 0.6, T0 - 6.0, 0), 175, rng)
     sg = tp.mat("Mirror_Pole", (0.95, 0.4, 0.05), 0.5)
-    my = T0 - 7.5
+    my = T0 - 13.0
     st.cyl((RH - 0.25, my, 0), 0.04, 3.1, sg, seg=8)
     st.cyl((RH - 0.3, my, 2.8), 0.4, 0.06, sg, seg=24, axis="Y")
     st.cyl((RH - 0.3, my - 0.03, 2.8), 0.36, 0.04, tp.mat("Mirror", (0.9, 0.9, 0.9), 0.02, 1.0), seg=24, axis="Y")
@@ -290,6 +290,10 @@ def build(mode):
         ld = bpy.data.lights.new("SignalGlow", "POINT"); ld.energy = 6 + 40 * LT
         ld.color = (1.0, 0.1, 0.05); ld.shadow_soft_size = 0.1
         lo = bpy.data.objects.new("SignalGlow", ld); lo.location = (x, y, 2.55)
+        try:
+            lo.visible_glossy = False           # 不要在电车车身上反射出一块红斑
+        except AttributeError:
+            pass
         C_FX.objects.link(lo)
 
     cd = bpy.data.cameras.new("Camera"); cd.lens = 24; cd.sensor_width = 36

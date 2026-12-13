@@ -1,61 +1,93 @@
-# 东京小巷 · Tokyo Alley（新海诚风格）
+# 新海诚风格的东京 · Tokyo Anime World（Blender）
 
-用一个 Blender Python 脚本自动生成有细节的东京小巷，有白天和黄昏两种版本。
+用 Blender Python 脚本自动生成新海诚风格（你的名字 / 天气之子）的东京街景。
+全部程序化生成，不需要任何外部模型或贴图。
 
-| 白天（蓝天积云） | 黄昏（晚霞） |
+| 文件 | 内容 |
 |---|---|
-| ![day](preview_day.png) | ![dusk](preview_dusk.png) |
+| `tokyo_alley.py` | 东京小巷（第一个镜头），6 种时间和天气 |
+| `tokyo_crossing.py` | 住宅区的平交道（踏切）和开过的电车（经典镜头，原创构图） |
+| `tokyo_props.py` | **东京物件库**：植物、住宅、电线杆、踏切、电车、自行车、告示板…… 两个场景共用 |
 
-## 参考的做法
+三个文件要放在**同一个文件夹**。
 
-**核心结论（参考图里的手绘草稿写得很清楚）："Simple Box, Strong Light, Warm Tone"**：
-细节感主要不是来自复杂的模型，而是来自**强烈的光、温暖的色调和后期合成**。
+## 小巷：6 种时间和天气
 
-| 参考 | 学到的做法 | 脚本里怎么做 |
+| 白天 `--day` | 黄昏 `--dusk` | 清晨 `--morning` |
 |---|---|---|
-| **AnimeHallway**（.blend 项目文件） | 模型其实很简单（方块加倒角）；Standard 色彩加高对比；黑色 Line Art 描边；后期链：调色 → Kuwahara → Fog Glow（阈值 0）→ 曝光 -0.3 → 正片叠底 40% → 轻微锐化；窗外用一张手绘背景图 | 照这个后期链做；Freestyle 描边；`SKY_IMAGE` 可以放手绘天空 |
-| **CG DASH**（Comp 素材 + Premiere 项目） | 分层合成：手绘天空 + 透明背景的建筑 + Mist（远处变淡）+ 轮廓 Glow + 光束 + 光点粒子 + 镜头光晕 + Lumetri 调色 | 在 Blender 合成器里一次做完：Env/天空图 → Alpha Over → Mist 雾 → Sobel 边缘模糊做 Glow → Sun Beams → 光点 |
-| **mclelun**（Evening Classroom 等） | 强烈的低角度阳光、清晰的投影、深蓝紫色暗部、亮暗对比非常大 | 天光调暗（阴影更深），太阳更强更暖 |
-| **YisenCinema**（铃芽之旅风格） | 细节模型加 PBR 贴图 | 窗框、栏杆、管道都是真的模型；墙面有瓷砖缝和雨水污渍 |
+| ![](previews/alley_day.jpg) | ![](previews/alley_dusk.jpg) | ![](previews/alley_morning.jpg) |
+| **夜晚 `--night`** | **雨天 `--rain`** | **下雪 `--snow`** |
+| ![](previews/alley_night.jpg) | ![](previews/alley_rain.jpg) | ![](previews/alley_snow.jpg) |
 
-## 场景里有什么
+## 平交道（踏切）
 
-- **建筑**：瓷砖、水泥、涂料外墙（有雨水污渍）；铝窗框和中梃、窗台、窗户铁格栅；阳台（铁栏杆、实心墙或磨砂板三种）、阳台隔板；楼层线、女儿墙、压顶
-- **生活感**：空调外机（有风扇）、冷媒管、排水管和管卡、电表箱、晾的衣服、盆栽、铁门、门灯、信箱
-- **屋顶**：水箱（有支架）、电视天线、空调外机、机房
-- **商铺**：日文招牌（喫茶、ラーメン、居酒屋……）、竖招牌（カラオケ、スナック……）、雨棚、玻璃门窗、卷帘门
-- **街道**：沥青路面（有裂缝、补丁、积水）、侧沟盖板、斑马线、路面"止まれ"、窨井盖、自动贩卖机、回收箱、自行车、三角锥、反光镜、停止和限速标志
-- **电线杆**：横担、绝缘子、变压器、通讯盒、脚踏钉、电线杆广告、路灯；下垂的电线、拉到房子的引入线
-- **远景**：玻璃幕墙高楼（有航空障碍灯）、中景屋顶、树；用 Mist 做空气透视
-- **天空**：高空积云（朝太阳的一面亮、背光的一面蓝灰）、地平线的大积云、太阳光晕
+| 白天 | 黄昏 |
+|---|---|
+| ![](previews/crossing_day.jpg) | ![](previews/crossing_dusk.jpg) |
 
 ## 使用方法
 
 1. 安装 [Blender](https://www.blender.org/)（4.2 或以上，5.x 也可以）
 2. 新建文件，切到 **Scripting** 工作区
-3. 打开 `tokyo_alley.py`，点 ▶ **Run Script**
+3. 打开 `tokyo_alley.py`（或 `tokyo_crossing.py`），点 ▶ **Run Script**
 4. 按小键盘 `0` 进入相机视角，按 `F12` 渲染
 
 命令行：
 
 ```bash
-blender -b -P tokyo_alley.py -- --render day.png           # 白天
-blender -b -P tokyo_alley.py -- --dusk --render dusk.png   # 黄昏
+blender -b -P tokyo_alley.py -- --render day.png             # 白天
+blender -b -P tokyo_alley.py -- --rain --render rain.png     # 雨天（--dusk --morning --night --snow）
+blender -b -P tokyo_crossing.py -- --dusk --render cross.png # 平交道
+blender -b -P tokyo_alley.py -- --preview --render p.png     # 快速预览（960x540，24 采样）
 ```
 
-## 参数（脚本最上面）
+## 参数（`tokyo_alley.py` 最上面）
 
-- `TIME_OF_DAY`：`"DAY"` 或 `"DUSK"`
+- `TIME_OF_DAY`：`DAY` / `DUSK` / `MORNING` / `NIGHT` / `RAIN` / `SNOW`（每种的太阳、天空、雾、灯光、湿路面、调色都在 `PRESETS` 里）
 - `SEED`：换个数字，就会生成另一条街
-- `ENGINE`：`"CYCLES"`（推荐，预览图用的就是它）或 `"EEVEE"`（比较快，未测试）
+- `PLANTS`：植物（盆栽、爬墙虎、行道树、杂草）
+- `CLUTTER`：生活感小物件（海报、告示板、垃圾站、贴纸、ママチャリ）
 - `PAINTERLY`：Kuwahara 手绘笔触滤镜
-- `LINE_ART`：Freestyle 描边
+- `LINE_ART` / `LINE_MODE`：描边。`COMPOSITE`（默认）在后期用法线加深度找边，快，植物自动不描；`FREESTYLE` 很慢
 - `DUST` / `RIM_GLOW` / `SUN_BEAMS`：光点、轮廓柔光、光束
 - `SKY_IMAGE`：手绘天空图片路径（不填就用程序化天空）
-- `FONT_PATH`：日文字体路径。留空会自动找系统字体（Windows 的游ゴシック、メイリオ，Mac 的ヒラギノ）。找不到的话，招牌字会变成方块
+- `FONT_PATH`：日文字体路径。留空会自动找系统字体（Windows 的游ゴシック、メイリオ，Mac 的ヒラギノ），也可以用环境变量 `TOKYO_FONT`
+
+## 植物是怎么做的
+
+参考了网上的动漫树教程（Ghibli 树、anime foliage pipeline、foliage normal transfer）：
+
+1. 叶子是很多小多边形，一团一团堆成**叶团**
+2. **关键技巧：法线转移**。把每片叶子的法线换成「叶团球体」的法线，
+   光照就不会被叶子的角度打碎成噪点，而是像手绘一样有清楚的亮面、暗面和明暗交界线
+3. 大树多一层**大体块**：法线在叶团和体块之间混合，所以有大的明暗关系，边缘又有小的起伏
+4. 顶点颜色：叶团下面暗、上面亮，加随机色差；材质是漫反射加透光（逆光时叶子发亮）
+5. 离相机越远，叶子越大、越少（LOD），渲染快很多
+
+## 物件库 `tokyo_props.py`
+
+| 类别 | 函数 |
+|---|---|
+| 植物 | `tree`（榉树 / 樱花 / 常绿圆树 / 松 / 银杏）、`potted_plant`（6 种）、`pot_cluster`（门口一排盆栽）、`ivy_wall`（爬墙虎）、`hanging_plant`、`hedge`（生垣）、`weeds`（杂草） |
+| 住宅 | `house`（两三层、坡屋顶、阳台晒衣服）、`block_wall`（ブロック塀） |
+| 街道 | `utility_pole` + `Wires`（电线杆和电线）、`mamachari`、`small_car`、`notice_board`（町内会告示板）、`garbage_station`（垃圾站和防乌鸦网）、`poster`、`stickers` |
+| 铁路 | `track`、`crossing_signal`（警报机 + 遮断机）、`catenary_pole`（电车线杆）、`train_car`（通勤电车） |
+
+## 参考的做法
+
+**核心结论："Simple Box, Strong Light, Warm Tone"**：
+细节感主要不是来自复杂的模型，而是来自**强烈的光、温暖的色调和后期合成**。
+
+| 参考 | 学到的做法 | 脚本里怎么做 |
+|---|---|---|
+| **AnimeHallway**（.blend 项目文件） | 模型简单（方块加倒角）；Standard 色彩加高对比；黑色描边；后期链：调色 → Kuwahara → Fog Glow（阈值 0）→ 曝光 -0.3 → 正片叠底 40% → 轻微锐化 | 照这个后期链做 |
+| **CG DASH**（Comp 素材 + Premiere 项目） | 分层合成：手绘天空 + 透明背景的建筑 + Mist + 轮廓 Glow + 光束 + 光点 + 调色 | 在 Blender 合成器里一次做完 |
+| **mclelun**（Evening Classroom 等） | 强烈的低角度阳光、清晰的投影、深蓝紫色暗部 | 天光调暗，太阳更强更暖 |
+| **YisenCinema**（铃芽之旅风格） | 细节模型加 PBR 贴图 | 窗框、栏杆、管道都是真的模型 |
+| **新海诚 / 美术监督滝口比呂志的访谈** | 光和颜色是画面的主角；太阳方向要合理；背景按角色和故事设计 | 每种天气单独设计光和调色；镜头前的植物和物件是安排好的，不靠随机 |
 
 ## 下一步
 
-- 手绘加工（paint-over）：渲染后在 Photoshop 或 Krita 里画云、光束、边缘高光（mclelun 的教程后半段就是在做这个）
-- 用真实照片贴图替换程序材质（Poly Haven、ambientCG）
-- 换成其他镜头：平交道、天桥、神社楼梯
+- 更多经典镜头：神社长楼梯、天桥看新宿、天台、黄昏河堤
+- 动画：镜头移动、云飘、电车开过、雨滴
+- 手绘加工（paint-over）：渲染后在 Krita 里画云、光束、边缘高光
