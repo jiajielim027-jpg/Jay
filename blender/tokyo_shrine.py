@@ -234,8 +234,8 @@ def build(mode):
     for k in range(22):                      # 山顶（鸟居两边和后面），鸟居正上方留空
         x = rng.choice((-1, 1)) * rng.uniform(6.0, 30.0)
         y = rng.uniform(TY + 2.0, TY + 40.0)
-        if x < 0 and y < TY + 12:
-            x -= 4.0
+        if x < 0:                            # 山顶平台左边只到 x=-8.4（再往外是石垣和下面的街区），树不能种在空中
+            x = rng.uniform(-7.6, -5.0)
         tp.cedar(tr, fol, (x, y, H), rng, height=rng.uniform(15, 24), crown=rng.uniform(2.0, 2.8), detail=0.7)
     for k in range(14):                      # 左边石垣下面的树：树顶不超过石阶太多，不挡城市
         y = rng.uniform(4.0, y_top)
