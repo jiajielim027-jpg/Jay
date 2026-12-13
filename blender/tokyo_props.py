@@ -633,7 +633,7 @@ def hedge(fol, p0, p1, height, depth, rng, color=None):
         t += height * 0.35
 
 
-def tree(mb, fol, base, rng, height=6.0, crown=2.6, kind="zelkova", detail=1.0, lean=None):
+def tree(mb, fol, base, rng, height=6.0, crown=2.6, kind="zelkova", detail=1.0, lean=None, colors=None):
     """
     行道树 / 院子里的树。kind: zelkova（榉树，东京行道树）/ sakura / round（常绿圆树）/ pine（松）/ ginkgo
     先长树干和几根大枝，枝头是「大体块」，体块由很多叶团组成。
@@ -643,7 +643,7 @@ def tree(mb, fol, base, rng, height=6.0, crown=2.6, kind="zelkova", detail=1.0, 
     colors = {
         "zelkova": ("leaf", "fresh"), "round": ("deep", "blue"), "pine": ("deep", "blue"),
         "sakura": ("sakura", "sakura_w"), "ginkgo": ("ginkgo", "yellow"),
-    }[kind]
+    }[kind] if colors is None else colors
     trunk_h = height * (0.45 if kind != "pine" else 0.9)       # 松：树干一直长到顶，叶团挂在横枝上
     rl = Vector((rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), 1)).normalized()
     lean = rl if lean is None else Vector(lean).normalized()     # lean：指定树干倾斜（見越しの松：探出墙外）
@@ -1458,3 +1458,104 @@ def apartment(mb, c, yaw_deg, rng, w=None, d=None, floors=None, lit=0.0):
         mb.box((0, -d / 2 - 1.2, z + 1.6), (w * 0.9, 0.02, 0.02), rail) if rng.random() < 0.3 else None
     mb.transform(o, Matrix.Translation(Vector(c)) @ rot_z(yaw_deg).to_4x4())
     return H
+
+
+def office(mb, c, yaw_deg, rng, w=None, d=None, floors=None, lit=0.0, style=None):
+    """
+    办公楼 / 商业楼：一层一层的窗带（style="band"）或格子窗（"grid"），一楼是店面玻璃，
+    屋顶有女儿墙、空调机、水塔。正面朝 -Y（转 yaw 之后）。返回高度。
+    """
+    w = w or rng.uniform(14, 30)
+    d = d or rng.uniform(14, 24)
+    floors = floors or rng.randint(6, 14)
+    style = style or rng.choice(("band", "band", "grid"))
+    fh = 3.6
+    H = 4.5 + (floors - 1) * fh
+    cols = [(0.82, 0.8, 0.76), (0.7, 0.7, 0.7), (0.62, 0.58, 0.52), (0.86, 0.86, 0.84), (0.55, 0.6, 0.66),
+            (0.76, 0.66, 0.56)]
+    wall = mat(f"Office_Wall_{rng.randrange(len(cols))}", rng.choice(cols), 0.75)
+    glass = mat("Office_Glass", (0.1, 0.16, 0.24), 0.06, 0.7)
+    glass_l = mat("Office_Glass_Lit", (0.95, 0.9, 0.75), 0.3, emit=1.6)
+    shop = mat("Shop_Glass", (0.2, 0.25, 0.3), 0.1, 0.5)
+    shop_l = mat("Shop_Glass_Lit", (1.0, 0.88, 0.65), 0.3, emit=2.5)
+    dark = mat("Roof_Equip", (0.55, 0.56, 0.56), 0.5)
+    o = mb.mark()
+    mb.box((0, 0, H / 2), (w, d, H), wall)
+    mb.box((0, -d / 2 - 0.03, 2.0), (w - 1.0, 0.06, 3.2), shop_l if lit > 0.3 else shop)   # 一楼店面
+    for side, (fw, nrm) in (("front", (w, (0, -1))), ("side", (d, (-1, 0)))):
+        for fl in range(1, floors):
+            z = 4.5 + (fl - 1) * fh
+            if style == "band":
+                g = glass_l if rng.random() < lit else glass
+                if side == "front":
+                    mb.box((0, -d / 2 - 0.04, z + 1.75), (w - 1.2, 0.08, 1.7), g)
+                else:
+                    mb.box((-w / 2 - 0.04, 0, z + 1.75), (0.08, d - 1.2, 1.7), g)
+            else:
+                n = max(2, int(fw / 2.6))
+                for k in range(n):
+                    t = -fw / 2 + fw * (k + 0.5) / n
+                    g = glass_l if rng.random() < lit else glass
+                    if side == "front":
+                        mb.box((t, -d / 2 - 0.04, z + 1.8), (fw / n * 0.62, 0.08, 1.9), g)
+                    else:
+                        mb.box((-w / 2 - 0.04, t, z + 1.8), (0.08, fw / n * 0.62, 1.9), g)
+    # 女儿墙、屋顶设备
+    mb.box((0, -d / 2 + 0.1, H + 0.5), (w, 0.2, 1.0), wall)
+    mb.box((-w / 2 + 0.1, 0, H + 0.5), (0.2, d, 1.0), wall)
+    for k in range(rng.randint(2, 5)):
+        mb.box((rng.uniform(-w / 2 + 2, w / 2 - 2), rng.uniform(-d / 2 + 2, d / 2 - 2), H + 0.6),
+               (rng.uniform(1.2, 3.0), rng.uniform(1.0, 2.0), 1.2), dark)
+    if rng.random() < 0.5:                                      # 水塔
+        tx, ty = rng.uniform(-w / 3, w / 3), rng.uniform(-d / 3, d / 3)
+        for sx in (-0.9, 0.9):
+            for sy in (-0.9, 0.9):
+                mb.box((tx + sx, ty + sy, H + 1.0), (0.12, 0.12, 2.0), dark)
+        mb.cyl((tx, ty, H + 2.0), 1.3, 2.2, mat("Water_Tank", (0.85, 0.84, 0.8), 0.5), seg=12)
+    mb.transform(o, Matrix.Translation(Vector(c)) @ rot_z(yaw_deg).to_4x4())
+    return H
+
+
+def bus(mb, base, yaw_deg, rng, color=None, lit=False):
+    """城市公交（原创配色）：长方盒子车身、大窗、腰带色条。前进方向 +Y（转 yaw 之后）。"""
+    color = color or rng.choice(((0.2, 0.5, 0.35), (0.85, 0.86, 0.84), (0.2, 0.35, 0.7)))
+    body = mat("Bus_Body", (0.9, 0.9, 0.88), 0.35, 0.2)
+    band = mat(f"Bus_Band_{int(color[0]*9)}{int(color[2]*9)}", color, 0.35)
+    glass = mat("Bus_Glass", (0.06, 0.09, 0.12), 0.05, 0.5)
+    tire = mat("Tire", (0.03, 0.03, 0.03), 0.8)
+    o = mb.mark()
+    L, W, Hh = 10.5, 2.5, 3.1
+    mb.box((0, 0, 0.35 + Hh / 2), (W, L, Hh), body)
+    mb.box((0, 0, 1.05), (W + 0.02, L - 0.2, 0.45), band)
+    mb.box((0, -0.3, 2.35), (W + 0.03, L - 2.2, 1.15), glass)
+    mb.box((0, L / 2 + 0.01, 2.2), (W - 0.2, 0.03, 1.5), glass)
+    for y in (-L / 2 + 2.2, L / 2 - 2.6):
+        for s in (-1, 1):
+            mb.cyl((s * (W / 2 - 0.08), y, 0.5), 0.5, 0.18, tire, seg=14, axis="X")
+    tl = mat("Tail_Light", (0.7, 0.05, 0.05), 0.3)
+    hl = mat("Car_Light", (0.95, 0.95, 0.9), 0.3)
+    for s in (-1, 1):
+        mb.box((s * 0.95, -L / 2 - 0.02, 0.9), (0.3, 0.04, 0.25), tl)
+        mb.box((s * 0.95, L / 2 + 0.02, 0.8), (0.35, 0.04, 0.2), hl)
+    mb.transform(o, Matrix.Translation(Vector(base)) @ rot_z(yaw_deg).to_4x4())
+
+
+def truck(mb, base, yaw_deg, rng, color=None):
+    """小货车（2 吨级）：驾驶室 + 箱子。"""
+    color = color or rng.choice(((0.92, 0.92, 0.9), (0.3, 0.45, 0.75), (0.9, 0.9, 0.85)))
+    cab = mat(f"Truck_Cab_{int(color[2]*9)}", color, 0.35, 0.2)
+    boxm = mat("Truck_Box", (0.85, 0.86, 0.86), 0.5, 0.3)
+    glass = mat("Car_Glass", (0.06, 0.08, 0.1), 0.05, 0.5)
+    tire = mat("Tire", (0.03, 0.03, 0.03), 0.8)
+    o = mb.mark()
+    mb.box((0, 2.2, 1.25), (1.8, 1.6, 1.9), cab)
+    mb.box((0, 2.95, 1.6), (1.6, 0.05, 0.8), glass)
+    mb.box((0, -0.8, 1.55), (1.95, 4.2, 2.3), boxm)
+    mb.box((0, 0.6, 0.45), (1.6, 5.6, 0.35), mat("Dark_Metal", (0.12, 0.12, 0.13), 0.4, 0.6))
+    for y in (2.2, -1.9):
+        for s in (-1, 1):
+            mb.cyl((s * 0.82, y, 0.38), 0.38, 0.2, tire, seg=12, axis="X")
+    tl = mat("Tail_Light", (0.7, 0.05, 0.05), 0.3)
+    for s in (-1, 1):
+        mb.box((s * 0.8, -2.92, 0.6), (0.2, 0.04, 0.2), tl)
+    mb.transform(o, Matrix.Translation(Vector(base)) @ rot_z(yaw_deg).to_4x4())
